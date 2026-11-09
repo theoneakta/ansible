@@ -1,0 +1,91 @@
+---
+# Template: copied to inventory/image.yml on first start (that file stays on the runner).
+# Windows image build/capture settings (playbooks/image_build.yml,
+# playbooks/image_capture.yml). Managed by the GUI's "Windows Image" tab,
+# which rewrites this file - comments other than this header aren't kept.
+# The Proxmox API token SECRET is not here: it's vault_proxmox_token_secret
+# in group_vars/windows/vault.yml (also set from that tab).
+#
+# Proxmox token ansible@pam!ansible: user "ansible" in the pam realm (a Linux
+# user of that name must exist on the node), Administrator role on "/", and
+# its token "ansible" with Privilege Separation unchecked so it inherits that.
+proxmox_api_url: ""                       # e.g. https://192.0.2.5:8006/api2/json
+proxmox_token_id: ansible@pam!ansible
+proxmox_validate_certs: false
+proxmox_node: ""
+proxmox_storage_pool: local-lvm
+proxmox_iso_storage: local
+proxmox_bridge: vmbr0
+image_capture_vmid: 9012
+image_capture_full_clone: false
+image_cores: 8
+image_memory: 8192
+image_timezone: Eastern Standard Time
+# virtio-win ISO on Proxmox (Windows builds need its guest tools for the QEMU agent)
+image_virtio_iso: local:iso/virtio-win.iso
+image_linux_timezone: America/Toronto
+image_locale: en-US
+pxe_server_ip: ""                         # this Docker host, e.g. 192.0.2.10
+pxe_http_port: 8092
+images:
+  win11:
+    os: windows
+    label: Windows 11 Pro
+    iso: local:iso/Windows11.iso
+    edition: Windows 11 Pro
+    # Microsoft's public generic install key - selects the edition, never activates.
+    product_key: ""
+    template_vmid: 9011
+    template_name: win11-pro-base
+    disk_size: 64G
+  win2025:
+    os: windows
+    label: Windows Server 2025
+    iso: local:iso/WindowsServer2025.iso
+    edition: Windows Server 2025 Standard Evaluation (Desktop Experience)
+    # Evaluation media takes no key (180-day evaluation, convertible later).
+    product_key: ''
+    # Server media boots into a "Windows Setup [EMS Enabled]" menu first.
+    boot_menu: true
+    template_vmid: 9025
+    template_name: win2025-base
+    disk_size: 64G
+  rocky10:
+    # Linux: Proxmox template via kickstart; physical machines PXE-install
+    # from the same kickstart (image_publish_linux.yml) instead of a capture.
+    os: linux
+    label: Rocky Linux 10
+    iso: local:iso/Rocky-10.2-x86_64-minimal.iso
+    template_vmid: 9100
+    template_name: rocky10-base
+    disk_size: 32G
+    # Rocky 10 needs an x86-64-v3 (AVX2) CPU: pve-a (newer Intel CPU) has it, pve-b
+    # (older Xeon) doesn't. pve-a is smaller - 4 cores, ~5 GB free RAM.
+    node: pve-a
+    bridge: vmbr1
+    cores: 4
+    memory: 4096
+  ubuntu2604:
+    # Linux: Proxmox template via autoinstall; physical machines PXE-install
+    # from the same answer file (image_publish_linux.yml) - like rocky10.
+    os: linux
+    distro: ubuntu
+    label: Ubuntu 26.04 Server
+    iso: local:iso/ubuntu-26.04.1-live-server-amd64.iso
+    template_vmid: 9200
+    template_name: ubuntu2604-server-base
+    disk_size: 32G
+    cores: 4
+    memory: 4096
+  ubuntu2604-desktop:
+    # Same server ISO and answer file, plus the full ubuntu-desktop (GNOME).
+    os: linux
+    distro: ubuntu
+    desktop: true
+    label: Ubuntu 26.04 Desktop
+    iso: local:iso/ubuntu-26.04.1-live-server-amd64.iso
+    template_vmid: 9201
+    template_name: ubuntu2604-desktop-base
+    disk_size: 64G
+    cores: 4
+    memory: 8192
