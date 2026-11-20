@@ -59,9 +59,9 @@ images:
     template_vmid: 9100
     template_name: rocky10-base
     disk_size: 32G
-    # Rocky 10 needs an x86-64-v3 (AVX2) CPU: pve-a (newer Intel CPU) has it, pve-b
-    # (older Xeon) doesn't. pve-a is smaller - 4 cores, ~5 GB free RAM.
-    node: pve-a
+    # Rocky 10 needs an x86-64-v3 (AVX2) CPU (Intel Haswell / AMD Excavator or
+    # newer). If proxmox_node is older, build on a node that has one:
+    # node: <proxmox node name>
     bridge: vmbr1
     cores: 4
     memory: 4096

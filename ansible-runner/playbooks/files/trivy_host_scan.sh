@@ -1,5 +1,5 @@
 #!/bin/sh
-# Trivy scan of one Docker host, as a client of the Trivy server on .8 (which holds the vulnerability DB).
+# Trivy scan of one Docker host, as a client of the Trivy server (site_quality_host, which holds the vulnerability DB).
 #   - every image a running container uses              -> img__<name>.json   (vulnerabilities)
 #   - every git checkout under /home, /opt, /srv        -> git__<path>.json   (vulns + secrets + misconfig)
 #   - TRIVY_GITHUB_REPOS (space-separated clone URLs)   -> gh__<repo>.json    (vulns + secrets + misconfig)

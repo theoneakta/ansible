@@ -4,8 +4,8 @@
 # the RKE2 VMs before creating them. Uses the same token as image_build.yml
 # (proxmox_token_id in inventory/image.yml, vault_proxmox_token_secret).
 #
-# Run:  ./run.sh proxmox_survey.yml            (pve-b - proxmox_node)
-#       ./run.sh proxmox_survey.yml -e survey_node=pve-a
+# Run:  ./run.sh proxmox_survey.yml            (proxmox_node from inventory/image.yml)
+#       ./run.sh proxmox_survey.yml -e survey_node=<other node>
 
 - name: Survey a Proxmox node
   hosts: localhost

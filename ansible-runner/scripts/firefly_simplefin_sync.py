@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""SimpleFIN -> Firefly III daily sync (fin.example.com).
+"""SimpleFIN -> Firefly III daily sync.
 
 Runs inside the ansible-gui container (so it can read the vault):
     docker exec -w /ansible ansible-gui-1 python3 scripts/firefly_simplefin_sync.py [--dry-run]
 Scheduled from the `claude` user's crontab on the runner.
 
 Secrets come from the vault (ansible-runner "web" hosts):
-    fin.example.com      vault_api_token             Firefly III personal access token
+    <site_firefly_vault_host>      vault_api_token             Firefly III personal access token
     beta-bridge.simplefin.org  vault_simplefin_access_url  SimpleFIN access URL (claimed from the
                                setup token pasted in that host's API token field)
 
@@ -108,7 +108,7 @@ def ensure_account(ff, existing, sf_acc, name, tag):
 
 
 def main():
-    ff = Firefly(read_vault(HOST_VARS_DIR / "fin.example.com" / "vault.yml")["vault_api_token"])
+    ff = Firefly(read_vault(HOST_VARS_DIR / site("site_firefly_vault_host") / "vault.yml")["vault_api_token"])
     sf = read_vault(HOST_VARS_DIR / SIMPLEFIN_HOST / "vault.yml")
     if not sf.get("vault_simplefin_access_url"):
         log(f"no SimpleFIN access yet - paste a setup token in the API token field of {SIMPLEFIN_HOST} and claim it")

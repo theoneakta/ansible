@@ -181,13 +181,14 @@ def first_start():
     if AUTH is None:
         print(f"*** ansible-runner first-run setup: open /setup and enter the setup code {SETUP_CODE} ***", flush=True)
 
-_AUTH_PUBLIC_PATHS = {"/login", "/auth/start", "/auth/callback", "/setup", "/logout"}
+_AUTH_PUBLIC_PATHS = {"/login", "/auth/start", "/auth/callback", "/setup", "/logout", "/favicon.svg", "/favicon.ico"}
 _failed_logins: dict[str, list[float]] = {}  # client ip -> recent failure times (brute-force brake)
 
 
 def _auth_page(title: str, message: str, body: str = "", status: int = 200) -> HTMLResponse:
     return HTMLResponse(f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)} - Ansible Runner</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   :root {{ color-scheme: dark; }}
   body {{
@@ -199,8 +200,7 @@ def _auth_page(title: str, message: str, body: str = "", status: int = 200) -> H
     width: 100%; max-width: 28rem; text-align: center; box-shadow: 0 8px 32px #0008; box-sizing: border-box;
   }}
   .logo {{
-    width: 44px; height: 44px; border-radius: 11px; margin: 0 auto 1rem;
-    background: linear-gradient(135deg, #ff5c4d, #ffb454);
+    display: block; width: 44px; height: 44px; margin: 0 auto 1rem;
   }}
   h1 {{ font-size: 1.15rem; margin: 0 0 .5rem; }}
   h2 {{ font-size: .95rem; margin: 1.2rem 0 .4rem; text-align: left; }}
@@ -226,7 +226,7 @@ def _auth_page(title: str, message: str, body: str = "", status: int = 200) -> H
   fieldset {{ border: 0; padding: 0; margin: 0; }}
 </style></head><body>
 <div class="card">
-  <div class="logo"></div>
+  <img class="logo" src="/favicon.svg" alt="">
   <h1>{html.escape(title)}</h1>
   <p>{message}</p>
   {body}
@@ -1105,7 +1105,7 @@ DEFAULTS_PATH = DATA_DIR / "defaults.json"
 # "site" pre-fills the form fields (printer, collector, capture, VPN). Its values exist
 # only in defaults.json on the runner - git never holds addresses.
 DEFAULTS = {"wazuh": {"manager": "", "port": "1514", "protocol": "", "group": ""},
-            "site": {"printer": "", "softflowd_collector": "", "sniff_vm_host": "", "sniff_exclude": "",
+            "site": {"printer": "", "sniff_vmid": "", "softflowd_collector": "", "sniff_vm_host": "", "sniff_exclude": "",
                      "vpn_firewall": "", "vpn_hosts": ""}}
 
 
@@ -1928,7 +1928,7 @@ _IP_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 
 
 class SniffIn(BaseModel):
-    vmid: int = 102  # capture VM (gets the extra NIC)
+    vmid: int  # capture VM (gets the extra NIC); pre-filled from defaults.json (site.sniff_vmid)
     vm_host: str = ""  # its address in the inventory (linux group); pre-filled from defaults.json
     source_bridge: str = "vmbr0"  # bridge on its node whose traffic is mirrored
     mode: str = "uplink"  # uplink | ports - see playbooks/proxmox_sniff.yml
@@ -2021,6 +2021,13 @@ def api_image_capture(body: ImageRunIn):
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/favicon.svg")
+@app.get("/favicon.ico")  # browsers ask for this one on their own
+def favicon():
+    return FileResponse(str(STATIC_DIR / "favicon.svg"), media_type="image/svg+xml",
+                        headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/")

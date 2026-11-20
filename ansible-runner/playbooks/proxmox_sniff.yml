@@ -1,10 +1,10 @@
 ---
 # Network capture ("sniffing") on a Proxmox node: mirrors the traffic of one
 # of its bridges to a dedicated NIC on a capture VM - by default everything
-# pve-b exchanges with the LAN, to the capture VM (site_capture_host), for a
+# the node exchanges with the LAN, to the capture VM (site_capture_host), for a
 # capture tool there (tcpdump, Wireshark, an IDS).
 #
-#   pve-b vmbr0 uplink (nic0) --tc mirror--> tap<id>iN --> vmbrsniff --> VM <id> "sniff0"
+#   <node> vmbr0 uplink NIC --tc mirror--> tap<vmid>iN --> vmbrsniff --> capture VM (site_sniff_vmid)
 #
 # What it sets up:
 #   1. On the node (root over SSH - add the node on the Hosts tab as "SSH
@@ -39,7 +39,7 @@
     - "{{ playbook_dir }}/../inventory/image.yml"
     - "{{ playbook_dir }}/../inventory/group_vars/windows/vault.yml"
   vars:
-    sniff_vmid: 102
+    sniff_vmid: "{{ site_sniff_vmid }}"
     sniff_vm_host: "{{ site_capture_host }}"
     sniff_source_bridge: vmbr0
     sniff_bridge: vmbrsniff
@@ -313,7 +313,7 @@
     - "{{ playbook_dir }}/../inventory/image.yml"
     - "{{ playbook_dir }}/../inventory/group_vars/windows/vault.yml"
   vars:
-    sniff_vmid: 102
+    sniff_vmid: "{{ site_sniff_vmid }}"
     sniff_state: present
     proxmox_headers:
       Authorization: "PVEAPIToken={{ proxmox_token_id }}={{ vault_proxmox_token_secret | default('') }}"

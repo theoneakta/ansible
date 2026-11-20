@@ -21,7 +21,7 @@ variable "proxmox_insecure" {
 }
 variable "proxmox_node" {
   type    = string
-  default = "pve-a"
+  default = ""
 }
 variable "storage_pool" {
   type    = string

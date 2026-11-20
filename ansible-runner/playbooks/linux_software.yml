@@ -44,7 +44,7 @@
     # Rocky/RHEL: no package (not in EPEL 9/10) - built from this upstream
     # release instead (https://github.com/irino/softflowd).
     softflowd_version: "1.1.1"
-    # A VM is refused: its hypervisor's bridge (pve-a, pve-b) already exports its
+    # A VM is refused: its hypervisor's bridge already exports its
     # traffic, so a second exporter would count it twice. true = a VM whose
     # hypervisor exports nothing.
     softflowd_on_vm: false

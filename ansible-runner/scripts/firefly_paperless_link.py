@@ -5,8 +5,8 @@ Runs inside the ansible-gui container, after the SimpleFIN sync (same crontab li
     docker exec -w /ansible ansible-gui-1 python3 scripts/firefly_paperless_link.py [--dry-run]
 
 Tokens from the vault (ansible-runner "web" hosts, API token field):
-    fin.example.com        Firefly III personal access token
-    paperless.example.com  Paperless-ngx API token
+    <site_firefly_vault_host>    Firefly III personal access token
+    <site_paperless_vault_host>  Paperless-ngx API token
 
 For every Paperless document not yet tagged "in-firefly" or "unmatched" (and not a
 bank statement / contract / tax document), it looks for a Firefly transaction with
@@ -91,8 +91,8 @@ def words(s):
 
 
 def main():
-    pl = Api(PAPERLESS, "Token " + token("paperless.example.com"))
-    ff = Api(FIREFLY, "Bearer " + token("fin.example.com"))
+    pl = Api(PAPERLESS, "Token " + token(site("site_paperless_vault_host")))
+    ff = Api(FIREFLY, "Bearer " + token(site("site_firefly_vault_host")))
     pl.s.headers["Accept"] = "application/json; version=9"
 
     tags = {t["name"]: t["id"] for t in pl.get("/api/tags/", page_size=1000)["results"]}

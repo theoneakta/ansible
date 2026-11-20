@@ -1,11 +1,11 @@
 ---
 # Trivy (Aqua Security, open source) -> DefectDojo.
 # Scans, on every host of the trivy_targets group: the images of running containers + every git checkout;
-# on site_apps_host also the GitHub repos of trivy_github_user. Results are re-imported into DefectDojo
-# (site_defectdojo_url),
-# so findings that disappear get closed and the history stays in one place.
-#   DefectDojo + Trivy server: {{ site_docker_root }}/defectdojo on site_apps_host (compose; secrets in .env + vault)
-#   Vault host defectdojo.example.com: vault_win_user/vault_win_password (GUI login, also used for
+# on the Trivy server host also the GitHub repos of trivy_github_user. Results are re-imported into DefectDojo
+# (site_defectdojo_url), so findings that disappear get closed and the history stays in one place.
+#   DefectDojo + Trivy server: /opt/code-quality/defectdojo on site_quality_host (playbooks/code_quality.yml;
+#   secrets in .env + vault). Falls back to site_apps_host when site_quality_host isn't set.
+#   Vault host site_defectdojo_vault_host (inventory name, site.yml): vault_win_user/vault_win_password (GUI login, also used for
 #   the API), trivy_token (Trivy server), optional github_token (read-only, needed for private repos).
 # Run: ansible-playbook playbooks/trivy_scan.yml --vault-password-file /run/secrets/vault_pass
 # Nightly: systemd timer trivy-scan.timer on site_apps_host.
@@ -19,7 +19,7 @@
     # third-party repos we run code from (softflowd: built on the hosts that export NetFlow to Akvorado)
     trivy_extra_repos:
       - https://github.com/irino/softflowd.git
-    dd: "{{ hostvars['defectdojo.example.com'] }}"
+    dd: "{{ hostvars[site_defectdojo_vault_host] }}"
   tasks:
     - name: List the repos (public; private too when the vault has a github_token)
       ansible.builtin.uri:
@@ -41,9 +41,9 @@
   serial: 1   # one host at a time: all three VMs' disks share the NAS
   vars:
     ansible_become_exe: sudo.ws
-    trivy_server_host: "{{ site_apps_host }}"
+    trivy_server_host: "{{ site_quality_host | default(site_apps_host) }}"
     trivy_image: docker.io/aquasec/trivy:0.76.0
-    dd: "{{ hostvars['defectdojo.example.com'] }}"
+    dd: "{{ hostvars[site_defectdojo_vault_host] }}"
   tasks:
     - name: Scan images, git checkouts (and the GitHub repos, from the Trivy server host)
       ansible.builtin.script: files/trivy_host_scan.sh
@@ -76,7 +76,7 @@
   gather_facts: false
   vars:
     dd_url: "{{ site_defectdojo_url }}"
-    dd: "{{ hostvars['defectdojo.example.com'] }}"
+    dd: "{{ hostvars[site_defectdojo_vault_host] }}"
     scan_hosts: "{{ trivy_hosts.split(',') if trivy_hosts is defined else groups['trivy_targets'] }}"
   tasks:
     - name: Unpack each host's results

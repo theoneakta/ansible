@@ -1,6 +1,6 @@
 # SQL Server 2005 on Windows Server 2025 — a stability showcase
 
-This is the story of one lab VM (`SQL2005`, VM <id>) that keeps a **real, continuously-serving web application** running on **SQL Server 2005** while the operating system underneath it is upgraded, in place, across **three generations** of Windows Server — and while the application itself grows from a single-team tracker into a 30-team one.
+This is the story of one lab VM (`SQL2005`) that keeps a **real, continuously-serving web application** running on **SQL Server 2005** while the operating system underneath it is upgraded, in place, across **three generations** of Windows Server — and while the application itself grows from a single-team tracker into a 30-team one.
 
 The point: a 2005-era database engine, treated well, is remarkably stable. Nothing here was reinstalled, re-platformed or restored from backup. The same `roster_db`, the same `MSSQLSERVER` instance, the same data files carried straight through every change below.
 
@@ -8,7 +8,7 @@ The point: a 2005-era database engine, treated well, is remarkably stable. Nothi
 
 | Layer | What | Notes |
 |---|---|---|
-| Hypervisor | Proxmox VE on pve-b | BIOS/MBR VM, IDE disk, CPU `x86-64-v2-AES` |
+| Hypervisor | Proxmox VE | BIOS/MBR VM, IDE disk, CPU `x86-64-v2-AES` |
 | OS | **Windows Server 2025** (24H2, 26100) | in-place upgraded from 2008 R2 SP1 → 2012 R2 → 2025 |
 | Database | **SQL Server 2005 SP4** (9.00.5000) | default instance, mixed auth, never reinstalled |
 | Web | **IIS 10** + ASP.NET 3.5 (C# handlers) | was IIS 7.5 on 2008 R2 |

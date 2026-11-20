@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ansible Runner</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   :root {
     color-scheme: dark;
@@ -535,7 +536,7 @@
     <section class="tabPanel" id="tab-sniff">
       <div class="panelHead"><h2>Network Capture</h2><p>Mirror a Proxmox node's traffic to a capture VM.</p></div>
       <div class="card">
-        <div class="row"><label for="sniffVmid">Capture VM id</label><input type="number" id="sniffVmid" value="102"></div>
+        <div class="row"><label for="sniffVmid">Capture VM id</label><input type="number" id="sniffVmid" placeholder="100"></div>
         <div class="row"><label for="sniffVmHost">Its address (Linux host)</label><input type="text" id="sniffVmHost" placeholder="192.0.2.10"></div>
         <div class="row"><label for="sniffBridge">Bridge to mirror on its node</label><input type="text" id="sniffBridge" value="vmbr0"></div>
         <div class="row"><label for="sniffMode">What to capture</label>
@@ -640,7 +641,7 @@ async function loadDefaults() {
     const s = d.site || {};
     const fill = (id, v) => { if (v && !$(id).value) $(id).value = v; };
     fill('printerAddress', s.printer); fill('softflowdCollector', s.softflowd_collector);
-    fill('sniffVmHost', s.sniff_vm_host); fill('sniffExclude', s.sniff_exclude);
+    fill('sniffVmid', s.sniff_vmid); fill('sniffVmHost', s.sniff_vm_host); fill('sniffExclude', s.sniff_exclude);
     fill('vpnFirewall', s.vpn_firewall); fill('vpnHosts', s.vpn_hosts);
   } catch (e) { /* no defaults - fields stay empty */ }
 }

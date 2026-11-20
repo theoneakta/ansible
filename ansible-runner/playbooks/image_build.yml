@@ -29,9 +29,9 @@
     # not find job" while Packer carries on orphaned - confirmed live.
     ansible_async_dir: /tmp/.ansible_async
     # Per-image overrides of the shared Proxmox/build-VM settings - e.g.
-    # Rocky Linux 10 needs an x86-64-v3 (AVX2) CPU, which pve-b's Xeon
-    # E5-2650 v2 lacks (its kernel hangs silently at boot there - confirmed
-    # live), so the rocky10 profile builds on pve-a instead.
+    # Rocky Linux 10 needs an x86-64-v3 (AVX2) CPU; on an older CPU its kernel
+    # hangs silently at boot (confirmed live), so a profile can set `node` to
+    # build on a node that has one.
     build_node: "{{ img.node | default(proxmox_node) }}"
     build_bridge: "{{ img.bridge | default(proxmox_bridge) }}"
     build_storage: "{{ img.storage_pool | default(proxmox_storage_pool) }}"

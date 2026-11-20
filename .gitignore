@@ -21,3 +21,13 @@ ansible-runner/inventory/**/*.bak*
 
 # Local backup of the pre-rewrite history (holds the old site data) - never commit
 .history-backup/
+
+# Secrets: never commit, even encrypted (the repo is public)
+**/vault.yml
+**/vault*.yml
+.env
+.env.*
+**/.env
+**/.env.*
+*.vault_pass*
+**/.vault_pass*

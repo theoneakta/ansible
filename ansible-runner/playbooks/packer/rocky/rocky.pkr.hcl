@@ -110,7 +110,7 @@ source "proxmox-iso" "rocky" {
 
   # GRUB's default entry is "Test this media & install"; go up one to plain
   # "Install Rocky Linux" so the build doesn't spend minutes checksumming.
-  # The menu took ~20s to appear on pve-b (confirmed on the console), and it
+  # The menu took ~20s to appear on an older node (confirmed on the console), and it
   # auto-boots after 60s - 30s lands safely in between. Missing it isn't
   # fatal anyway: the default entry installs too, just after a media check.
   boot_wait    = "30s"

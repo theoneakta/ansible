@@ -2,7 +2,7 @@
 
 This is the working notes for a migration project that moves many legacy Windows Servers, each running an application plus SQL Server, to a newer OS **in place**. Only the OS changes; apps, data, roles and settings are kept.
 
-The first server, `SQL2005` (lab VM on pve-b), is the pilot. Every finding goes into the runbook below so the next servers run faster.
+The first server, `SQL2005` (a lab VM on Proxmox), is the pilot. Every finding goes into the runbook below so the next servers run faster.
 
 ## Upgrade path rules (Microsoft)
 
@@ -71,7 +71,7 @@ Source: Microsoft, [Plan your Windows Server upgrade path](https://learn.microso
 
 ## Server log
 
-### SQL2005 (VM <id>): Windows Server 2008 R2 SP1 → 2012 R2 → 2025 ✅ (2026-10-20)
+### SQL2005 (lab VM): Windows Server 2008 R2 SP1 → 2012 R2 → 2025 ✅ (2026-10-20)
 
 **Source build:** a clean install of English Windows Server 2008 R2 SP1 Standard, then SQL Server 2005 SP4 Standard x64 and IIS 7.5 with the "Celtics Hub" app (see [github.com/theoneakta/nbahub-app](https://github.com/theoneakta/nbahub-app), formerly `celtics-app`, folder `iis-sql2005/`).
 
@@ -189,7 +189,7 @@ This is a prerequisite for later servicing and for the 2012 R2 → 2025 step.
 - **Snapshot:** `win2012r2-sql2005` (with RAM).
 - **Disk:** grown from 60 to **120 GB** in Proxmox, by the user. Windows needed `Update-HostStorageCache`, then `Resize-Partition -DriveLetter C -Size (Get-PartitionSupportedSize C).SizeMax`. C: now has 89.8 GB free.
 - **Media: BLOCKED.** `WindowsServer2025.iso` (label `SSS_X64FREE_EN-US_DV9`, build 10.0.26100.32230) is Evaluation: `ei.cfg Channel=eval`, editions `ServerStandardEval` and `ServerDatacenterEval`. The 26100.32230 `SERVER_EVAL` ISO is Evaluation too. **Needed:** a non-evaluation Windows Server 2025 Standard ISO (MSDN/VL).
-- **CPU:** the VM uses `kvm64`, which shows Windows a "Common KVM processor" without SSE4.2/POPCNT, and 2025 requires x86-64-v2. Switch the CPU type to `x86-64-v2-AES` before the upgrade; pve-b's older Xeon supports it.
+- **CPU:** the VM uses `kvm64`, which shows Windows a "Common KVM processor" without SSE4.2/POPCNT, and 2025 requires x86-64-v2. Switch the CPU type to `x86-64-v2-AES` before the upgrade (the lab host's Xeon supports it).
 
 - **Media: OK.** `en-us_windows_server_2025_x64_dvd_b7ec10f3.iso`.
   - SHA-1 `a46f8b2097d1f01e9be05e9c059862c3c7d5fdcb`, label `SSS_X64FRE_EN-US_DV9` (the Evaluation one is `…X64FREE…`).

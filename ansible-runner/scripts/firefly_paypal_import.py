@@ -83,7 +83,7 @@ def load():
 
 class FF3:
     def __init__(self):
-        tok = read_vault(HOST_VARS_DIR / "fin.example.com" / "vault.yml")["vault_api_token"].strip()
+        tok = read_vault(HOST_VARS_DIR / site("site_firefly_vault_host") / "vault.yml")["vault_api_token"].strip()
         self.s = requests.Session()
         self.s.headers.update({"Authorization": f"Bearer {tok}", "Accept": "application/json", "Content-Type": "application/json"})
 
