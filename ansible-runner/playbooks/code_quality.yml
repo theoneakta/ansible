@@ -1,0 +1,312 @@
+---
+# Code-quality server: DefectDojo (findings) + Trivy server + SonarQube Community, and the nightly
+# code_scan.yml timer. Scanners (Gitleaks, Semgrep, MegaLinter, sonar-scanner) run there as containers.
+#   Host:     site_quality_host (server site.yml); GUIs site_defectdojo_url (:8095), site_sonarqube_url (:9000),
+#             Trivy server :4954 (token). Compose projects in /opt/code-quality/{defectdojo,sonarqube}.
+#   Docker:   first  ansible-playbook playbooks/linux_software.yml -e docker_enabled=true --limit <host>
+#   Secrets:  vault host site_defectdojo_vault_host (GUI/API login vault_win_user/_password, dd_secret_key,
+#             dd_aes_key, dd_db_password, trivy_token); vault host site_sonarqube_vault_host (vault_win_user/
+#             _password = the SonarQube "admin" login). The SonarQube DB password and the analysis token are
+#             generated once on the host (/opt/code-quality/sonarqube/.env, scanners/sonar.token, mode 600).
+#   Timers:   trivy-scan (03:30) and code-scan (04:30) run on site_apps_host, inside the runner container.
+# Run: ansible-playbook playbooks/code_quality.yml --vault-password-file /run/secrets/vault_pass
+# Hosts, addresses and URLs come from the runner's inventory and group_vars/all/site.yml (never git).
+
+# `hosts:` can't read group_vars (site.yml), so localhost puts the site hosts into in-memory groups first.
+- name: Site hosts
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Code-quality host and runner host
+      ansible.builtin.add_host:
+        name: "{{ item.host }}"
+        groups: "{{ item.group }}"
+      loop:
+        - {host: "{{ site_quality_host }}", group: code_quality_host}
+        - {host: "{{ site_apps_host }}", group: runner_host}
+      changed_when: false
+
+- name: Code-quality server
+  hosts: code_quality_host
+  gather_facts: false
+  become: true
+  vars:
+    ansible_become_exe: sudo.ws
+    cq_root: /opt/code-quality
+    dd_version: 3.4.101          # must match the DefectDojo database (upgrade = new tag + compose up)
+    trivy_image: docker.io/aquasec/trivy:0.76.0
+    sonar_image: docker.io/library/sonarqube:26.10.0.133078-community
+    sonar_db_image: docker.io/library/postgres:17.11-alpine
+    dd: "{{ hostvars[site_defectdojo_vault_host] }}"
+    sq: "{{ hostvars[site_sonarqube_vault_host] }}"
+  tasks:
+    - name: Wait for first-boot cloud-init (it runs a dist-upgrade on a fresh clone)
+      ansible.builtin.command: cloud-init status --wait
+      register: ci
+      changed_when: false
+      failed_when: ci.rc not in [0, 2]
+
+    # Proxmox clones keep the template's 30 GB root even after `qm resize`.
+    - name: Grow the root partition, PV and LV to the whole disk
+      ansible.builtin.shell: |
+        set -eu
+        root=$(findmnt -no SOURCE /)
+        vg=$(lvs --noheadings -o vg_name "$root" | tr -d ' ')
+        pv=$(pvs --noheadings -o pv_name -S vg_name="$vg" | head -1 | tr -d ' ')
+        disk=/dev/$(lsblk -no pkname "$pv" | head -1)
+        part=$(cat "/sys/class/block/$(basename "$pv")/partition")
+        growpart "$disk" "$part" >/dev/null 2>&1 || true   # exit 1 = already full size
+        pvresize "$pv" >/dev/null
+        if [ "$(vgs --noheadings -o vg_free_count "$vg" | tr -d ' ')" -gt 0 ]; then
+          lvextend -r -l +100%FREE "$root" >/dev/null && echo grown
+        fi
+      register: grow
+      changed_when: "'grown' in grow.stdout"
+
+    - name: Kernel settings SonarQube's Elasticsearch needs
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-sonarqube.conf
+        content: |
+          vm.max_map_count = 524288
+          fs.file-max = 131072
+        mode: "0644"
+      register: sysctl
+
+    - name: Apply the kernel settings
+      ansible.builtin.command: sysctl --system
+      when: sysctl is changed
+      changed_when: true
+
+    - name: Check Docker is installed
+      ansible.builtin.command: docker compose version
+      changed_when: false
+
+    - name: Folders
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner | default('root') }}"
+        group: "{{ item.owner | default('root') }}"
+        mode: "{{ item.mode | default('0755') }}"
+      loop:
+        - {path: "{{ cq_root }}", mode: "0750"}
+        - {path: "{{ cq_root }}/defectdojo"}
+        - {path: "{{ cq_root }}/defectdojo/extra_settings"}
+        - {path: "{{ cq_root }}/defectdojo/media"}
+        - {path: "{{ cq_root }}/sonarqube"}
+        - {path: "{{ cq_root }}/sonarqube/data", owner: "1000"}
+        - {path: "{{ cq_root }}/sonarqube/extensions", owner: "1000"}
+        - {path: "{{ cq_root }}/sonarqube/logs", owner: "1000"}
+        - {path: "{{ cq_root }}/scanners", mode: "0700"}
+      loop_control:
+        label: "{{ item.path }}"
+
+    # ------------------------------------------------------------ DefectDojo + Trivy server
+    - name: DefectDojo secrets (.env, from the vault)
+      ansible.builtin.copy:
+        dest: "{{ cq_root }}/defectdojo/.env"
+        mode: "0600"
+        content: |
+          DD_ADMIN_PASSWORD='{{ dd.vault_win_password }}'
+          DD_SECRET_KEY='{{ dd.dd_secret_key }}'
+          DD_CREDENTIAL_AES_256_KEY='{{ dd.dd_aes_key }}'
+          DD_DATABASE_PASSWORD='{{ dd.dd_db_password }}'
+          TRIVY_TOKEN='{{ dd.trivy_token }}'
+      no_log: true
+      register: dd_env
+
+    - name: DefectDojo compose file
+      ansible.builtin.template:
+        src: templates/defectdojo-compose.yml.j2
+        dest: "{{ cq_root }}/defectdojo/docker-compose.yml"
+        mode: "0644"
+      register: dd_compose
+
+    # Moving DefectDojo from another host (or restoring a backup): -e dd_restore_dump=<file on the runner>,
+    # a `pg_dump -Fc` of the defectdojo database. Only into an empty database.
+    - name: Restore a DefectDojo database dump
+      when: dd_restore_dump is defined
+      block:
+        - name: Refuse to restore over an existing database
+          ansible.builtin.find:
+            paths: "{{ cq_root }}/defectdojo/postgres"
+            file_type: any
+          register: dd_pg
+
+        - name: Check the database folder is empty
+          ansible.builtin.assert:
+            that: dd_pg.matched == 0
+            fail_msg: "{{ cq_root }}/defectdojo/postgres already holds a database - stop the stack and move it aside first."
+            quiet: true
+
+        - name: Copy the dump to the host
+          ansible.builtin.copy:
+            src: "{{ dd_restore_dump }}"
+            dest: "{{ cq_root }}/defectdojo/restore.dump"
+            mode: "0600"
+
+        - name: Start PostgreSQL only, restore, remove the dump
+          ansible.builtin.shell: |
+            set -eu
+            docker compose up -d --quiet-pull postgres
+            for i in $(seq 1 60); do docker compose exec -T postgres pg_isready -U defectdojo -d defectdojo -q && break; sleep 2; done
+            sleep 3   # first start: the entrypoint restarts postgres once after initdb
+            docker compose exec -T postgres pg_isready -U defectdojo -d defectdojo -q
+            docker compose exec -T postgres pg_restore -U defectdojo -d defectdojo --no-owner --role=defectdojo --exit-on-error < restore.dump
+            rm -f restore.dump
+          args:
+            chdir: "{{ cq_root }}/defectdojo"
+          changed_when: true
+          register: dd_restored
+
+    - name: Start DefectDojo + Trivy server
+      ansible.builtin.command: docker compose up -d --remove-orphans --quiet-pull
+      args:
+        chdir: "{{ cq_root }}/defectdojo"
+      when: dd_env is changed or dd_compose is changed or dd_restored is changed or cq_force_up | default(false) | bool
+      changed_when: true
+
+    # ------------------------------------------------------------ SonarQube Community
+    - name: SonarQube DB password (generated once, kept on the host)
+      ansible.builtin.shell: |
+        set -eu; umask 077; f={{ cq_root }}/sonarqube/.env
+        [ -s "$f" ] && exit 0
+        echo "SONAR_DB_PASSWORD=$(openssl rand -hex 24)" > "$f"; echo created
+      register: sq_env
+      changed_when: "'created' in sq_env.stdout"
+
+    - name: SonarQube compose file
+      ansible.builtin.template:
+        src: templates/sonarqube-compose.yml.j2
+        dest: "{{ cq_root }}/sonarqube/docker-compose.yml"
+        mode: "0644"
+      register: sq_compose
+
+    - name: Start SonarQube
+      ansible.builtin.command: docker compose up -d --remove-orphans --quiet-pull
+      args:
+        chdir: "{{ cq_root }}/sonarqube"
+      when: sq_env is changed or sq_compose is changed or cq_force_up | default(false) | bool
+      changed_when: true
+
+    - name: Wait for SonarQube to be up (first start creates the database - a few minutes)
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9000/api/system/status
+        return_content: true
+      register: sq_status
+      until: sq_status.json is defined and sq_status.json.status == 'UP'
+      retries: 60
+      delay: 10
+
+    - name: Is the vault login already the admin password?
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9000/api/authentication/validate
+        url_username: "{{ sq.vault_win_user }}"
+        url_password: "{{ sq.vault_win_password }}"
+        force_basic_auth: true
+      register: sq_valid
+      no_log: true
+
+    - name: Replace the default admin/admin password with the vault one
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9000/api/users/change_password
+        method: POST
+        url_username: admin
+        url_password: admin
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body:
+          login: admin
+          previousPassword: admin
+          password: "{{ sq.vault_win_password }}"
+        status_code: [204]
+      when: not sq_valid.json.valid
+      no_log: true
+      changed_when: true
+
+    - name: Analysis token for code_scan.yml (generated once, kept on the host)
+      ansible.builtin.stat:
+        path: "{{ cq_root }}/scanners/sonar.token"
+      register: sq_tok_file
+
+    - name: Generate the analysis token
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9000/api/user_tokens/generate
+        method: POST
+        url_username: "{{ sq.vault_win_user }}"
+        url_password: "{{ sq.vault_win_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body:
+          name: "code-scan-{{ lookup('pipe', 'date +%Y%m%d%H%M') }}"
+          type: GLOBAL_ANALYSIS_TOKEN
+      when: not sq_tok_file.stat.exists
+      register: sq_tok
+      no_log: true
+
+    - name: Save the analysis token
+      ansible.builtin.copy:
+        dest: "{{ cq_root }}/scanners/sonar.token"
+        content: "{{ sq_tok.json.token }}"
+        mode: "0600"
+      when: not sq_tok_file.stat.exists
+      no_log: true
+
+    - name: Pull the scanner images (so the first nightly run doesn't time out downloading)
+      ansible.builtin.command: "docker pull {{ item }}"
+      loop: "{{ code_scan_images }}"
+      register: pull
+      changed_when: "'Downloaded newer image' in pull.stdout"
+      vars:
+        code_scan_images:
+          - docker.io/zricethezav/gitleaks:v8.30.1
+          - docker.io/semgrep/semgrep:1.184.0
+          - ghcr.io/oxsecurity/megalinter-cupcake:v10.1.0
+          - docker.io/sonarsource/sonar-scanner-cli:12.3.0.4285_8.1.0
+
+- name: Nightly code scan timer on the runner host
+  hosts: runner_host
+  gather_facts: false
+  become: true
+  vars:
+    ansible_become_exe: sudo.ws
+  tasks:
+    - name: code-scan service + timer (runs playbooks/code_scan.yml in the runner container)
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        content: "{{ item.content }}"
+        mode: "0644"
+      loop:
+        - name: code-scan.service
+          content: |
+            [Unit]
+            Description=Code scan of GitHub repos: Gitleaks, Semgrep, MegaLinter -> DefectDojo, sonar-scanner -> SonarQube (ansible-runner playbooks/code_scan.yml)
+            After=docker.service
+            Requires=docker.service
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/bin/docker exec -w /ansible ansible-gui-1 ansible-playbook playbooks/code_scan.yml --vault-password-file /run/secrets/vault_pass
+            TimeoutStartSec=6h
+        - name: code-scan.timer
+          content: |
+            [Unit]
+            Description=Nightly code scan -> DefectDojo + SonarQube
+
+            [Timer]
+            OnCalendar=*-*-* 04:30 America/Toronto
+            RandomizedDelaySec=10m
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+      register: units
+
+    - name: Enable the timer
+      ansible.builtin.systemd_service:
+        name: code-scan.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ units is changed }}"

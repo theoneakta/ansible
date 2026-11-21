@@ -1,0 +1,2330 @@
+{
+ "last_node_id": 64,
+ "last_link_id": 71,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "CheckpointLoaderSimple",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    320,
+    100
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      1
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      5,
+      8,
+      19,
+      30,
+      41,
+      52,
+      63
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      15,
+      26,
+      37,
+      48,
+      59,
+      70
+     ],
+     "slot_index": 2
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CheckpointLoaderSimple"
+   },
+   "widgets_values": [
+    "lustify_v9_zenith_sdxl.safetensors"
+   ]
+  },
+  {
+   "id": 2,
+   "type": "IPAdapterUnifiedLoader",
+   "pos": [
+    0,
+    160
+   ],
+   "size": [
+    320,
+    80
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 1
+    },
+    {
+     "name": "ipadapter",
+     "type": "IPADAPTER",
+     "link": null,
+     "shape": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "links": [
+      2
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "ipadapter",
+     "type": "IPADAPTER",
+     "links": [
+      3
+     ],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "IPAdapterUnifiedLoader"
+   },
+   "widgets_values": [
+    "PLUS FACE (portraits)"
+   ]
+  },
+  {
+   "id": 3,
+   "type": "LoadImage",
+   "pos": [
+    0,
+    300
+   ],
+   "size": [
+    320,
+    360
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      4
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "her_face.png",
+    "image"
+   ],
+   "title": "Her face - load your chosen candidate"
+  },
+  {
+   "id": 4,
+   "type": "IPAdapter",
+   "pos": [
+    0,
+    700
+   ],
+   "size": [
+    320,
+    170
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 2
+    },
+    {
+     "name": "ipadapter",
+     "type": "IPADAPTER",
+     "link": 3
+    },
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 4
+    },
+    {
+     "name": "attn_mask",
+     "type": "MASK",
+     "link": null,
+     "shape": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      9,
+      20,
+      31,
+      42,
+      53,
+      64
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "IPAdapter"
+   },
+   "widgets_values": [
+    0.7,
+    0,
+    1,
+    "standard"
+   ]
+  },
+  {
+   "id": 5,
+   "type": "PrimitiveStringMultiline",
+   "pos": [
+    360,
+    0
+   ],
+   "size": [
+    460,
+    200
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      6,
+      17,
+      28,
+      39,
+      50,
+      61
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PrimitiveStringMultiline"
+   },
+   "widgets_values": [
+    "photo of a glamorous 28 year old Black woman, adult, (warm medium-deep brown skin, natural matte skin, even skin tone:1.35), curvy figure, (big natural breasts with natural teardrop shape and soft natural sag:1.15), slim waist, natural proportionate hips, (very round full bubble butt sticking out, high and lifted, thick athletic thighs:1.3), toned body, voluminous shoulder-length dark brown curly hair, warm soft smile, natural glowing makeup, brown eyes, full plump lips, soft rose lipstick, nude, plain light grey studio backdrop, soft even studio lighting, 85mm photo, sharp focus, detailed skin texture"
+   ],
+   "title": "Her description + outfit + backdrop (applies to every pose)"
+  },
+  {
+   "id": 6,
+   "type": "CLIPTextEncode",
+   "pos": [
+    360,
+    240
+   ],
+   "size": [
+    460,
+    160
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      11,
+      22,
+      33,
+      44,
+      55,
+      66
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    "(face asymmetry, eyes asymmetry, deformed eyes), (light skin, pale skin, fair skin, tan skin, olive skin:1.4), (latex, bodysuit, body paint, chocolate, shiny plastic skin, oiled skin:1.4), (oversized hips, flat butt, saggy butt, exaggerated cartoon curves, bbw:1.3), (fake breasts, breast implants, round augmented breasts:1.3), teen, young-looking, childlike, cartoon, anime, 3d render, plastic skin, blurry, lowres, bad anatomy, bad hands, extra fingers, extra limbs, watermark, text, logo"
+   ],
+   "title": "Negative"
+  },
+  {
+   "id": 7,
+   "type": "EmptyLatentImage",
+   "pos": [
+    360,
+    440
+   ],
+   "size": [
+    320,
+    110
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      12,
+      23,
+      34,
+      45,
+      56,
+      67
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "EmptyLatentImage"
+   },
+   "widgets_values": [
+    832,
+    1216,
+    1
+   ]
+  },
+  {
+   "id": 8,
+   "type": "PrimitiveInt",
+   "pos": [
+    360,
+    590
+   ],
+   "size": [
+    320,
+    90
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "INT",
+     "type": "INT",
+     "links": [
+      13,
+      24,
+      35,
+      46,
+      57,
+      68
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PrimitiveInt"
+   },
+   "widgets_values": [
+    123456,
+    "fixed"
+   ],
+   "title": "Seed (same for every pose)"
+  },
+  {
+   "id": 9,
+   "type": "Note",
+   "pos": [
+    360,
+    720
+   ],
+   "size": [
+    460,
+    220
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "TURNAROUND\n- Load her face in 'Her face'.\n- Edit the purple description once: it is used for all 6 poses (change 'nude' to an outfit, change the backdrop).\n- Each pose has its own text in its 'Pose' box.\n- Same seed for every pose keeps her consistent. Change the seed for a new set.\n- IPAdapter weight 0.7 lets back/side views work; raise to 0.85 if the face drifts.\n- Output: C:\\comfyui\\output\\character\\turnaround_<pose>_*.png"
+   ]
+  },
+  {
+   "id": 10,
+   "type": "StringConcatenate",
+   "pos": [
+    860,
+    0
+   ],
+   "size": [
+    460,
+    160
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string_a",
+     "type": "STRING",
+     "link": 6,
+     "widget": {
+      "name": "string_a"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      7
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "StringConcatenate"
+   },
+   "widgets_values": [
+    "",
+    "full body, standing straight, facing the camera, arms relaxed at her sides",
+    ", "
+   ],
+   "title": "Pose 1: front"
+  },
+  {
+   "id": 11,
+   "type": "CLIPTextEncode",
+   "pos": [
+    860,
+    200
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 8
+    },
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 7,
+     "widget": {
+      "name": "text"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      10
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    ""
+   ]
+  },
+  {
+   "id": 12,
+   "type": "KSampler",
+   "pos": [
+    860,
+    300
+   ],
+   "size": [
+    320,
+    270
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 9
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 10
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 11
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 12
+    },
+    {
+     "name": "seed",
+     "type": "INT",
+     "link": 13,
+     "widget": {
+      "name": "seed"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      14
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    123456,
+    "fixed",
+    30,
+    4.5,
+    "dpmpp_2m_sde",
+    "karras",
+    1
+   ]
+  },
+  {
+   "id": 13,
+   "type": "VAEDecode",
+   "pos": [
+    1200,
+    300
+   ],
+   "size": [
+    160,
+    50
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 14
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 15
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      16
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 14,
+   "type": "SaveImage",
+   "pos": [
+    1200,
+    380
+   ],
+   "size": [
+    160,
+    300
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 16
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "character/turnaround_front"
+   ]
+  },
+  {
+   "id": 20,
+   "type": "StringConcatenate",
+   "pos": [
+    1380,
+    0
+   ],
+   "size": [
+    460,
+    160
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string_a",
+     "type": "STRING",
+     "link": 17,
+     "widget": {
+      "name": "string_a"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      18
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "StringConcatenate"
+   },
+   "widgets_values": [
+    "",
+    "full body, standing, three-quarter view, body turned 45 degrees, looking at the camera",
+    ", "
+   ],
+   "title": "Pose 2: three_quarter"
+  },
+  {
+   "id": 21,
+   "type": "CLIPTextEncode",
+   "pos": [
+    1380,
+    200
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 19
+    },
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 18,
+     "widget": {
+      "name": "text"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      21
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    ""
+   ]
+  },
+  {
+   "id": 22,
+   "type": "KSampler",
+   "pos": [
+    1380,
+    300
+   ],
+   "size": [
+    320,
+    270
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 20
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 21
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 22
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 23
+    },
+    {
+     "name": "seed",
+     "type": "INT",
+     "link": 24,
+     "widget": {
+      "name": "seed"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      25
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    123456,
+    "fixed",
+    30,
+    4.5,
+    "dpmpp_2m_sde",
+    "karras",
+    1
+   ]
+  },
+  {
+   "id": 23,
+   "type": "VAEDecode",
+   "pos": [
+    1720,
+    300
+   ],
+   "size": [
+    160,
+    50
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 25
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 26
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      27
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 24,
+   "type": "SaveImage",
+   "pos": [
+    1720,
+    380
+   ],
+   "size": [
+    160,
+    300
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 27
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "character/turnaround_three_quarter"
+   ]
+  },
+  {
+   "id": 30,
+   "type": "StringConcatenate",
+   "pos": [
+    1900,
+    0
+   ],
+   "size": [
+    460,
+    160
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string_a",
+     "type": "STRING",
+     "link": 28,
+     "widget": {
+      "name": "string_a"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      29
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "StringConcatenate"
+   },
+   "widgets_values": [
+    "",
+    "full body, standing, side profile view, facing left",
+    ", "
+   ],
+   "title": "Pose 3: side"
+  },
+  {
+   "id": 31,
+   "type": "CLIPTextEncode",
+   "pos": [
+    1900,
+    200
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 20,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 30
+    },
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 29,
+     "widget": {
+      "name": "text"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      32
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    ""
+   ]
+  },
+  {
+   "id": 32,
+   "type": "KSampler",
+   "pos": [
+    1900,
+    300
+   ],
+   "size": [
+    320,
+    270
+   ],
+   "flags": {},
+   "order": 21,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 31
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 32
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 33
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 34
+    },
+    {
+     "name": "seed",
+     "type": "INT",
+     "link": 35,
+     "widget": {
+      "name": "seed"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      36
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    123456,
+    "fixed",
+    30,
+    4.5,
+    "dpmpp_2m_sde",
+    "karras",
+    1
+   ]
+  },
+  {
+   "id": 33,
+   "type": "VAEDecode",
+   "pos": [
+    2240,
+    300
+   ],
+   "size": [
+    160,
+    50
+   ],
+   "flags": {},
+   "order": 22,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 36
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 37
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      38
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 34,
+   "type": "SaveImage",
+   "pos": [
+    2240,
+    380
+   ],
+   "size": [
+    160,
+    300
+   ],
+   "flags": {},
+   "order": 23,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 38
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "character/turnaround_side"
+   ]
+  },
+  {
+   "id": 40,
+   "type": "StringConcatenate",
+   "pos": [
+    860,
+    900
+   ],
+   "size": [
+    460,
+    160
+   ],
+   "flags": {},
+   "order": 24,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string_a",
+     "type": "STRING",
+     "link": 39,
+     "widget": {
+      "name": "string_a"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      40
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "StringConcatenate"
+   },
+   "widgets_values": [
+    "",
+    "full body, standing, back view, seen from behind, looking back over her shoulder",
+    ", "
+   ],
+   "title": "Pose 4: back"
+  },
+  {
+   "id": 41,
+   "type": "CLIPTextEncode",
+   "pos": [
+    860,
+    1100
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 25,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 41
+    },
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 40,
+     "widget": {
+      "name": "text"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      43
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    ""
+   ]
+  },
+  {
+   "id": 42,
+   "type": "KSampler",
+   "pos": [
+    860,
+    1200
+   ],
+   "size": [
+    320,
+    270
+   ],
+   "flags": {},
+   "order": 26,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 42
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 43
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 44
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 45
+    },
+    {
+     "name": "seed",
+     "type": "INT",
+     "link": 46,
+     "widget": {
+      "name": "seed"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      47
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    123456,
+    "fixed",
+    30,
+    4.5,
+    "dpmpp_2m_sde",
+    "karras",
+    1
+   ]
+  },
+  {
+   "id": 43,
+   "type": "VAEDecode",
+   "pos": [
+    1200,
+    1200
+   ],
+   "size": [
+    160,
+    50
+   ],
+   "flags": {},
+   "order": 27,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 47
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 48
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      49
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 44,
+   "type": "SaveImage",
+   "pos": [
+    1200,
+    1280
+   ],
+   "size": [
+    160,
+    300
+   ],
+   "flags": {},
+   "order": 28,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 49
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "character/turnaround_back"
+   ]
+  },
+  {
+   "id": 50,
+   "type": "StringConcatenate",
+   "pos": [
+    1380,
+    900
+   ],
+   "size": [
+    460,
+    160
+   ],
+   "flags": {},
+   "order": 29,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string_a",
+     "type": "STRING",
+     "link": 50,
+     "widget": {
+      "name": "string_a"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      51
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "StringConcatenate"
+   },
+   "widgets_values": [
+    "",
+    "full body, sitting on a stool, legs crossed, hands resting on her knee, looking at the camera",
+    ", "
+   ],
+   "title": "Pose 5: sitting"
+  },
+  {
+   "id": 51,
+   "type": "CLIPTextEncode",
+   "pos": [
+    1380,
+    1100
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 30,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 52
+    },
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 51,
+     "widget": {
+      "name": "text"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      54
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    ""
+   ]
+  },
+  {
+   "id": 52,
+   "type": "KSampler",
+   "pos": [
+    1380,
+    1200
+   ],
+   "size": [
+    320,
+    270
+   ],
+   "flags": {},
+   "order": 31,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 53
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 54
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 55
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 56
+    },
+    {
+     "name": "seed",
+     "type": "INT",
+     "link": 57,
+     "widget": {
+      "name": "seed"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      58
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    123456,
+    "fixed",
+    30,
+    4.5,
+    "dpmpp_2m_sde",
+    "karras",
+    1
+   ]
+  },
+  {
+   "id": 53,
+   "type": "VAEDecode",
+   "pos": [
+    1720,
+    1200
+   ],
+   "size": [
+    160,
+    50
+   ],
+   "flags": {},
+   "order": 32,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 58
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 59
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      60
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 54,
+   "type": "SaveImage",
+   "pos": [
+    1720,
+    1280
+   ],
+   "size": [
+    160,
+    300
+   ],
+   "flags": {},
+   "order": 33,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 60
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "character/turnaround_sitting"
+   ]
+  },
+  {
+   "id": 60,
+   "type": "StringConcatenate",
+   "pos": [
+    1900,
+    900
+   ],
+   "size": [
+    460,
+    160
+   ],
+   "flags": {},
+   "order": 34,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string_a",
+     "type": "STRING",
+     "link": 61,
+     "widget": {
+      "name": "string_a"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      62
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "StringConcatenate"
+   },
+   "widgets_values": [
+    "",
+    "full body, lying on her side on a white rug, propped up on one elbow, looking at the camera",
+    ", "
+   ],
+   "title": "Pose 6: lying"
+  },
+  {
+   "id": 61,
+   "type": "CLIPTextEncode",
+   "pos": [
+    1900,
+    1100
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 35,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 63
+    },
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 62,
+     "widget": {
+      "name": "text"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      65
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    ""
+   ]
+  },
+  {
+   "id": 62,
+   "type": "KSampler",
+   "pos": [
+    1900,
+    1200
+   ],
+   "size": [
+    320,
+    270
+   ],
+   "flags": {},
+   "order": 36,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 64
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 65
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 66
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 67
+    },
+    {
+     "name": "seed",
+     "type": "INT",
+     "link": 68,
+     "widget": {
+      "name": "seed"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      69
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    123456,
+    "fixed",
+    30,
+    4.5,
+    "dpmpp_2m_sde",
+    "karras",
+    1
+   ]
+  },
+  {
+   "id": 63,
+   "type": "VAEDecode",
+   "pos": [
+    2240,
+    1200
+   ],
+   "size": [
+    160,
+    50
+   ],
+   "flags": {},
+   "order": 37,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 69
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 70
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      71
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 64,
+   "type": "SaveImage",
+   "pos": [
+    2240,
+    1280
+   ],
+   "size": [
+    160,
+    300
+   ],
+   "flags": {},
+   "order": 38,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 71
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "character/turnaround_lying"
+   ]
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   "MODEL"
+  ],
+  [
+   2,
+   2,
+   0,
+   4,
+   0,
+   "MODEL"
+  ],
+  [
+   3,
+   2,
+   1,
+   4,
+   1,
+   "IPADAPTER"
+  ],
+  [
+   4,
+   3,
+   0,
+   4,
+   2,
+   "IMAGE"
+  ],
+  [
+   5,
+   1,
+   1,
+   6,
+   0,
+   "CLIP"
+  ],
+  [
+   6,
+   5,
+   0,
+   10,
+   0,
+   "STRING"
+  ],
+  [
+   7,
+   10,
+   0,
+   11,
+   1,
+   "STRING"
+  ],
+  [
+   8,
+   1,
+   1,
+   11,
+   0,
+   "CLIP"
+  ],
+  [
+   9,
+   4,
+   0,
+   12,
+   0,
+   "MODEL"
+  ],
+  [
+   10,
+   11,
+   0,
+   12,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   11,
+   6,
+   0,
+   12,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   12,
+   7,
+   0,
+   12,
+   3,
+   "LATENT"
+  ],
+  [
+   13,
+   8,
+   0,
+   12,
+   4,
+   "INT"
+  ],
+  [
+   14,
+   12,
+   0,
+   13,
+   0,
+   "LATENT"
+  ],
+  [
+   15,
+   1,
+   2,
+   13,
+   1,
+   "VAE"
+  ],
+  [
+   16,
+   13,
+   0,
+   14,
+   0,
+   "IMAGE"
+  ],
+  [
+   17,
+   5,
+   0,
+   20,
+   0,
+   "STRING"
+  ],
+  [
+   18,
+   20,
+   0,
+   21,
+   1,
+   "STRING"
+  ],
+  [
+   19,
+   1,
+   1,
+   21,
+   0,
+   "CLIP"
+  ],
+  [
+   20,
+   4,
+   0,
+   22,
+   0,
+   "MODEL"
+  ],
+  [
+   21,
+   21,
+   0,
+   22,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   22,
+   6,
+   0,
+   22,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   23,
+   7,
+   0,
+   22,
+   3,
+   "LATENT"
+  ],
+  [
+   24,
+   8,
+   0,
+   22,
+   4,
+   "INT"
+  ],
+  [
+   25,
+   22,
+   0,
+   23,
+   0,
+   "LATENT"
+  ],
+  [
+   26,
+   1,
+   2,
+   23,
+   1,
+   "VAE"
+  ],
+  [
+   27,
+   23,
+   0,
+   24,
+   0,
+   "IMAGE"
+  ],
+  [
+   28,
+   5,
+   0,
+   30,
+   0,
+   "STRING"
+  ],
+  [
+   29,
+   30,
+   0,
+   31,
+   1,
+   "STRING"
+  ],
+  [
+   30,
+   1,
+   1,
+   31,
+   0,
+   "CLIP"
+  ],
+  [
+   31,
+   4,
+   0,
+   32,
+   0,
+   "MODEL"
+  ],
+  [
+   32,
+   31,
+   0,
+   32,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   33,
+   6,
+   0,
+   32,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   34,
+   7,
+   0,
+   32,
+   3,
+   "LATENT"
+  ],
+  [
+   35,
+   8,
+   0,
+   32,
+   4,
+   "INT"
+  ],
+  [
+   36,
+   32,
+   0,
+   33,
+   0,
+   "LATENT"
+  ],
+  [
+   37,
+   1,
+   2,
+   33,
+   1,
+   "VAE"
+  ],
+  [
+   38,
+   33,
+   0,
+   34,
+   0,
+   "IMAGE"
+  ],
+  [
+   39,
+   5,
+   0,
+   40,
+   0,
+   "STRING"
+  ],
+  [
+   40,
+   40,
+   0,
+   41,
+   1,
+   "STRING"
+  ],
+  [
+   41,
+   1,
+   1,
+   41,
+   0,
+   "CLIP"
+  ],
+  [
+   42,
+   4,
+   0,
+   42,
+   0,
+   "MODEL"
+  ],
+  [
+   43,
+   41,
+   0,
+   42,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   44,
+   6,
+   0,
+   42,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   45,
+   7,
+   0,
+   42,
+   3,
+   "LATENT"
+  ],
+  [
+   46,
+   8,
+   0,
+   42,
+   4,
+   "INT"
+  ],
+  [
+   47,
+   42,
+   0,
+   43,
+   0,
+   "LATENT"
+  ],
+  [
+   48,
+   1,
+   2,
+   43,
+   1,
+   "VAE"
+  ],
+  [
+   49,
+   43,
+   0,
+   44,
+   0,
+   "IMAGE"
+  ],
+  [
+   50,
+   5,
+   0,
+   50,
+   0,
+   "STRING"
+  ],
+  [
+   51,
+   50,
+   0,
+   51,
+   1,
+   "STRING"
+  ],
+  [
+   52,
+   1,
+   1,
+   51,
+   0,
+   "CLIP"
+  ],
+  [
+   53,
+   4,
+   0,
+   52,
+   0,
+   "MODEL"
+  ],
+  [
+   54,
+   51,
+   0,
+   52,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   55,
+   6,
+   0,
+   52,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   56,
+   7,
+   0,
+   52,
+   3,
+   "LATENT"
+  ],
+  [
+   57,
+   8,
+   0,
+   52,
+   4,
+   "INT"
+  ],
+  [
+   58,
+   52,
+   0,
+   53,
+   0,
+   "LATENT"
+  ],
+  [
+   59,
+   1,
+   2,
+   53,
+   1,
+   "VAE"
+  ],
+  [
+   60,
+   53,
+   0,
+   54,
+   0,
+   "IMAGE"
+  ],
+  [
+   61,
+   5,
+   0,
+   60,
+   0,
+   "STRING"
+  ],
+  [
+   62,
+   60,
+   0,
+   61,
+   1,
+   "STRING"
+  ],
+  [
+   63,
+   1,
+   1,
+   61,
+   0,
+   "CLIP"
+  ],
+  [
+   64,
+   4,
+   0,
+   62,
+   0,
+   "MODEL"
+  ],
+  [
+   65,
+   61,
+   0,
+   62,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   66,
+   6,
+   0,
+   62,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   67,
+   7,
+   0,
+   62,
+   3,
+   "LATENT"
+  ],
+  [
+   68,
+   8,
+   0,
+   62,
+   4,
+   "INT"
+  ],
+  [
+   69,
+   62,
+   0,
+   63,
+   0,
+   "LATENT"
+  ],
+  [
+   70,
+   1,
+   2,
+   63,
+   1,
+   "VAE"
+  ],
+  [
+   71,
+   63,
+   0,
+   64,
+   0,
+   "IMAGE"
+  ]
+ ],
+ "groups": [],
+ "config": {},
+ "extra": {},
+ "version": 0.4
+}

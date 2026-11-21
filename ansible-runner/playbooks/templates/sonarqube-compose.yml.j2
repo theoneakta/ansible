@@ -1,0 +1,36 @@
+# {{ ansible_managed | default('Managed by ansible-runner') }} - playbooks/code_quality.yml
+# SonarQube Community Build + its PostgreSQL. GUI {{ site_sonarqube_url | default(':9000') }}, login = vault host
+# site_sonarqube_vault_host. DB password in .env (600, generated once on this host).
+# Needs vm.max_map_count >= 524288 (/etc/sysctl.d/90-sonarqube.conf). Scans: playbooks/code_scan.yml.
+services:
+  sonarqube:
+    image: {{ sonar_image }}
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD}
+      SONAR_TELEMETRY_ENABLE: "false"
+      TZ: America/Toronto
+    ulimits:
+      nofile:
+        soft: 131072
+        hard: 131072
+      nproc: 8192
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./data:/opt/sonarqube/data
+      - ./extensions:/opt/sonarqube/extensions
+      - ./logs:/opt/sonarqube/logs
+  db:
+    image: {{ sonar_db_image }}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD}
+      POSTGRES_DB: sonar
+    volumes:
+      - ./postgres:/var/lib/postgresql/data

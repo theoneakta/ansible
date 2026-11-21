@@ -1,0 +1,1236 @@
+{
+ "last_node_id": 26,
+ "last_link_id": 34,
+ "nodes": [
+  {
+   "id": 17,
+   "type": "LoraLoader",
+   "pos": [
+    0,
+    -200
+   ],
+   "size": [
+    320,
+    130
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "title": "LoRA (which woman, strength)  <- PICK",
+   "color": "#232",
+   "bgcolor": "#353",
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 19
+    },
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 20
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      12,
+      22
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      10,
+      11,
+      23
+     ],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoader"
+   },
+   "widgets_values": [
+    "noirhx_v3.safetensors",
+    0.6,
+    0.6
+   ]
+  },
+  {
+   "id": 1,
+   "type": "CheckpointLoaderSimple",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    320,
+    100
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      19
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      20
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      17,
+      24,
+      33
+     ],
+     "slot_index": 2
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CheckpointLoaderSimple"
+   },
+   "widgets_values": [
+    "lustify_v9_zenith_sdxl.safetensors"
+   ]
+  },
+  {
+   "id": 5,
+   "type": "PrimitiveStringMultiline",
+   "pos": [
+    360,
+    0
+   ],
+   "size": [
+    460,
+    170
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      5
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PrimitiveStringMultiline"
+   },
+   "widgets_values": [
+    "photo of noirhx woman, (beautiful young adult woman, 28 years old:1.15), Black woman, (deep dark brown skin:1.25), long sleek straight jet black hair"
+   ],
+   "title": "Her look (keep 'noirhx woman')"
+  },
+  {
+   "id": 6,
+   "type": "PrimitiveStringMultiline",
+   "pos": [
+    360,
+    210
+   ],
+   "size": [
+    460,
+    150
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      6
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PrimitiveStringMultiline"
+   },
+   "widgets_values": [
+    "curvy slim thick figure, full natural breasts, slim waist, round firm butt sticking out, natural proportions"
+   ],
+   "title": "Her body (see note for back views)"
+  },
+  {
+   "id": 7,
+   "type": "PrimitiveStringMultiline",
+   "pos": [
+    360,
+    400
+   ],
+   "size": [
+    460,
+    170
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      8
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PrimitiveStringMultiline"
+   },
+   "widgets_values": [
+    "wearing a black bra and black panties, sitting on a white sofa, leaning back, modern living room at night, white curtains, striped rug, 85mm photo, sharp focus, detailed skin texture"
+   ],
+   "title": "Scene: describe what is in the frame  <- EDIT THIS",
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 8,
+   "type": "StringConcatenate",
+   "pos": [
+    860,
+    0
+   ],
+   "size": [
+    300,
+    130
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string_a",
+     "type": "STRING",
+     "link": 5,
+     "widget": {
+      "name": "string_a"
+     }
+    },
+    {
+     "name": "string_b",
+     "type": "STRING",
+     "link": 6,
+     "widget": {
+      "name": "string_b"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      7
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "StringConcatenate"
+   },
+   "widgets_values": [
+    "",
+    "",
+    ", "
+   ]
+  },
+  {
+   "id": 9,
+   "type": "StringConcatenate",
+   "pos": [
+    860,
+    170
+   ],
+   "size": [
+    300,
+    130
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string_a",
+     "type": "STRING",
+     "link": 7,
+     "widget": {
+      "name": "string_a"
+     }
+    },
+    {
+     "name": "string_b",
+     "type": "STRING",
+     "link": 8,
+     "widget": {
+      "name": "string_b"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      9
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "StringConcatenate"
+   },
+   "widgets_values": [
+    "",
+    "",
+    ", "
+   ]
+  },
+  {
+   "id": 10,
+   "type": "CLIPTextEncode",
+   "pos": [
+    860,
+    340
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 10
+    },
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 9,
+     "widget": {
+      "name": "text"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      13,
+      25
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    ""
+   ],
+   "title": "Positive"
+  },
+  {
+   "id": 11,
+   "type": "CLIPTextEncode",
+   "pos": [
+    360,
+    610
+   ],
+   "size": [
+    460,
+    200
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 11
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      14,
+      26
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    "(old, middle-aged, wrinkles, aged skin:1.3), (blonde hair, highlights, brown hair:1.3), (skinny, muscular, bony:1.2), (oiled skin, shiny oily skin:1.35), (choker, necklace:1.3), (curly hair, short hair:1.3), (giant breasts, exaggerated curves, oversized butt, very wide hips, huge thighs:1.35), (face asymmetry, eyes asymmetry, deformed eyes), (sharp angular face, harsh features, hard jawline, gaunt face:1.2), (oversized hips, flat butt, saggy butt, exaggerated cartoon curves, bbw:1.3), (fake breasts, breast implants, round augmented breasts:1.3), (fat, chubby, overweight, plump belly, belly rolls, thick waist:1.3), (teen, young-looking, childlike, petite, flat chest, small breasts:1.4), old, wrinkles, (curly hair, light skin, pale skin, fair skin, tan skin, olive skin:1.4), (latex, bodysuit, body paint, chocolate, shiny plastic skin, oiled skin:1.4), cartoon, anime, 3d render, plastic skin, blurry, lowres, bad anatomy, bad hands, extra fingers, extra limbs, watermark, text, logo"
+   ],
+   "title": "Negative"
+  },
+  {
+   "id": 13,
+   "type": "KSampler",
+   "pos": [
+    1200,
+    0
+   ],
+   "size": [
+    320,
+    270
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 12
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 13
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 14
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 34
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      16
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    9100,
+    "randomize",
+    30,
+    4.5,
+    "dpmpp_2m_sde",
+    "karras",
+    0.45
+   ],
+   "title": "Redraw (denoise 0.45)"
+  },
+  {
+   "id": 14,
+   "type": "VAEDecode",
+   "pos": [
+    1200,
+    310
+   ],
+   "size": [
+    160,
+    50
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 16
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 17
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      21
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 15,
+   "type": "SaveImage",
+   "pos": [
+    2020,
+    0
+   ],
+   "size": [
+    420,
+    620
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 18
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "character/reframe"
+   ]
+  },
+  {
+   "id": 16,
+   "type": "Note",
+   "pos": [
+    0,
+    910
+   ],
+   "size": [
+    820,
+    260
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "REFRAME - zoom into the end of a video, then continue from a sharp, closer picture\n1. 'Video to reframe': pick the video (upload, or drag it from the Assets panel).\n2. Click Run once. The zoom box then shows the video's last frame.\n3. Drag the box around the part you want (her body, her face...). Any shape works:\n   it is trimmed to portrait from the centre.\n4. Green 'Scene' box: describe what is in the box (outfit, pose, sofa, room).\n   Keep 'Her look' as it is (noirhx). For nyrahx, change the LoRA box to nyrahx_v2.\n5. Run again. Result: C:\\comfyui\\output\\character\\reframe_*.png\n6. Use that picture as the 'Start picture' in workflow 06 and write the next action.\n- 'Redraw' denoise 0.45: lower (0.3) = closer to the frame but softer;\n  higher (0.55) = sharper but pose and outfit may change.\n- Small boxes zoom a lot but have less detail to start from - keep the box\n  at least a third of the frame."
+   ]
+  },
+  {
+   "id": 18,
+   "type": "UltralyticsDetectorProvider",
+   "pos": [
+    1200,
+    420
+   ],
+   "size": [
+    320,
+    80
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "BBOX_DETECTOR",
+     "type": "BBOX_DETECTOR",
+     "links": [
+      27
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "SEGM_DETECTOR",
+     "type": "SEGM_DETECTOR",
+     "links": [],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "UltralyticsDetectorProvider"
+   },
+   "widgets_values": [
+    "bbox/face_yolov8m.pt"
+   ],
+   "title": "Face finder"
+  },
+  {
+   "id": 20,
+   "type": "FaceDetailer",
+   "pos": [
+    1560,
+    660
+   ],
+   "size": [
+    420,
+    900
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "title": "FaceDetailer (fixes faces)",
+   "color": "#232",
+   "bgcolor": "#353",
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 21
+    },
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 22
+    },
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 23
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 24
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 25
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 26
+    },
+    {
+     "name": "bbox_detector",
+     "type": "BBOX_DETECTOR",
+     "link": 27
+    },
+    {
+     "name": "sam_model_opt",
+     "type": "SAM_MODEL",
+     "link": null,
+     "shape": 7
+    },
+    {
+     "name": "segm_detector_opt",
+     "type": "SEGM_DETECTOR",
+     "link": null,
+     "shape": 7
+    },
+    {
+     "name": "detailer_hook",
+     "type": "DETAILER_HOOK",
+     "link": null,
+     "shape": 7
+    },
+    {
+     "name": "scheduler_func_opt",
+     "type": "SCHEDULER_FUNC",
+     "link": null,
+     "shape": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "links": [
+      18
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "cropped_refined",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 1
+    },
+    {
+     "name": "cropped_enhanced_alpha",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 2
+    },
+    {
+     "name": "mask",
+     "type": "MASK",
+     "links": [],
+     "slot_index": 3
+    },
+    {
+     "name": "detailer_pipe",
+     "type": "DETAILER_PIPE",
+     "links": [],
+     "slot_index": 4
+    },
+    {
+     "name": "cnet_images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 5
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "FaceDetailer"
+   },
+   "widgets_values": [
+    768,
+    true,
+    1024,
+    9300,
+    "randomize",
+    20,
+    4.5,
+    "dpmpp_2m_sde",
+    "karras",
+    0.45,
+    5,
+    true,
+    true,
+    0.5,
+    10,
+    3.0,
+    "center-1",
+    0,
+    0.93,
+    0,
+    0.7,
+    "False",
+    10,
+    "",
+    1,
+    false,
+    20,
+    false,
+    false
+   ]
+  },
+  {
+   "id": 21,
+   "type": "LoadVideo",
+   "pos": [
+    -460,
+    0
+   ],
+   "size": [
+    420,
+    460
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      28
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadVideo"
+   },
+   "widgets_values": [
+    "continued_00011_.mp4"
+   ],
+   "title": "Video to reframe  <- PICK ONE",
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 22,
+   "type": "GetVideoComponents",
+   "pos": [
+    -460,
+    500
+   ],
+   "size": [
+    220,
+    120
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "video",
+     "type": "VIDEO",
+     "link": 28
+    }
+   ],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      29
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "audio",
+     "type": "AUDIO",
+     "links": [],
+     "slot_index": 1
+    },
+    {
+     "name": "fps",
+     "type": "FLOAT",
+     "links": [],
+     "slot_index": 2
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "GetVideoComponents"
+   }
+  },
+  {
+   "id": 23,
+   "type": "ImageFromBatch",
+   "pos": [
+    -220,
+    500
+   ],
+   "size": [
+    220,
+    82
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 29
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      30
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageFromBatch"
+   },
+   "widgets_values": [
+    -1,
+    1
+   ],
+   "title": "Its last frame (-1)"
+  },
+  {
+   "id": 24,
+   "type": "ImageCropV2",
+   "pos": [
+    -460,
+    660
+   ],
+   "size": [
+    420,
+    600
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 30
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      31
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageCropV2"
+   },
+   "widgets_values": [
+    {
+     "x": 0,
+     "y": 176,
+     "width": 480,
+     "height": 352
+    }
+   ],
+   "title": "Zoom: drag the box around her  <- EDIT",
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 25,
+   "type": "ImageScale",
+   "pos": [
+    -460,
+    1300
+   ],
+   "size": [
+    320,
+    130
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 31
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      32
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageScale"
+   },
+   "widgets_values": [
+    "lanczos",
+    832,
+    1216,
+    "center"
+   ],
+   "title": "To 832x1216 (portrait)"
+  },
+  {
+   "id": 26,
+   "type": "VAEEncode",
+   "pos": [
+    -120,
+    1300
+   ],
+   "size": [
+    220,
+    46
+   ],
+   "flags": {},
+   "order": 20,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "pixels",
+     "type": "IMAGE",
+     "link": 32
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 33
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      34
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEEncode"
+   }
+  }
+ ],
+ "links": [
+  [
+   5,
+   5,
+   0,
+   8,
+   0,
+   "STRING"
+  ],
+  [
+   6,
+   6,
+   0,
+   8,
+   1,
+   "STRING"
+  ],
+  [
+   7,
+   8,
+   0,
+   9,
+   0,
+   "STRING"
+  ],
+  [
+   8,
+   7,
+   0,
+   9,
+   1,
+   "STRING"
+  ],
+  [
+   9,
+   9,
+   0,
+   10,
+   1,
+   "STRING"
+  ],
+  [
+   10,
+   17,
+   1,
+   10,
+   0,
+   "CLIP"
+  ],
+  [
+   11,
+   17,
+   1,
+   11,
+   0,
+   "CLIP"
+  ],
+  [
+   12,
+   17,
+   0,
+   13,
+   0,
+   "MODEL"
+  ],
+  [
+   13,
+   10,
+   0,
+   13,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   14,
+   11,
+   0,
+   13,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   16,
+   13,
+   0,
+   14,
+   0,
+   "LATENT"
+  ],
+  [
+   17,
+   1,
+   2,
+   14,
+   1,
+   "VAE"
+  ],
+  [
+   18,
+   20,
+   0,
+   15,
+   0,
+   "IMAGE"
+  ],
+  [
+   19,
+   1,
+   0,
+   17,
+   0,
+   "MODEL"
+  ],
+  [
+   20,
+   1,
+   1,
+   17,
+   1,
+   "CLIP"
+  ],
+  [
+   21,
+   14,
+   0,
+   20,
+   0,
+   "IMAGE"
+  ],
+  [
+   22,
+   17,
+   0,
+   20,
+   1,
+   "MODEL"
+  ],
+  [
+   23,
+   17,
+   1,
+   20,
+   2,
+   "CLIP"
+  ],
+  [
+   24,
+   1,
+   2,
+   20,
+   3,
+   "VAE"
+  ],
+  [
+   25,
+   10,
+   0,
+   20,
+   4,
+   "CONDITIONING"
+  ],
+  [
+   26,
+   11,
+   0,
+   20,
+   5,
+   "CONDITIONING"
+  ],
+  [
+   27,
+   18,
+   0,
+   20,
+   6,
+   "BBOX_DETECTOR"
+  ],
+  [
+   28,
+   21,
+   0,
+   22,
+   0,
+   "VIDEO"
+  ],
+  [
+   29,
+   22,
+   0,
+   23,
+   0,
+   "IMAGE"
+  ],
+  [
+   30,
+   23,
+   0,
+   24,
+   0,
+   "IMAGE"
+  ],
+  [
+   31,
+   24,
+   0,
+   25,
+   0,
+   "IMAGE"
+  ],
+  [
+   32,
+   25,
+   0,
+   26,
+   0,
+   "IMAGE"
+  ],
+  [
+   33,
+   1,
+   2,
+   26,
+   1,
+   "VAE"
+  ],
+  [
+   34,
+   26,
+   0,
+   13,
+   3,
+   "LATENT"
+  ]
+ ],
+ "groups": [],
+ "config": {},
+ "extra": {},
+ "version": 0.4
+}

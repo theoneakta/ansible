@@ -1,0 +1,69 @@
+// Azure Resource Graph: one row per VM, with guest OS, size, disk, network.
+// Use it in the Portal (Resource Graph Explorer > Download as CSV) or via
+// vm-inventory.sh. osName/osVersion come from the guest agent: they are
+// empty for VMs that are stopped/deallocated or have no running agent.
+resources
+| where type =~ 'microsoft.compute/virtualmachines'
+| extend iv = properties.extended.instanceView
+| extend nicCount = array_length(properties.networkProfile.networkInterfaces)
+| mv-expand nic = properties.networkProfile.networkInterfaces
+| where nicCount == 1 or nic.properties.primary =~ 'true'
+| project
+    vmId = id,
+    subscriptionId,
+    resourceGroup,
+    name,
+    computerName = tostring(iv.computerName),
+    location,
+    zones = tostring(zones),
+    powerState = replace_string(tostring(iv.powerState.code), 'PowerState/', ''),
+    provisioningState = tostring(properties.provisioningState),
+    vmSize = tostring(properties.hardwareProfile.vmSize),
+    osType = tostring(properties.storageProfile.osDisk.osType),
+    osName = tostring(iv.osName),
+    osVersion = tostring(iv.osVersion),
+    hyperVGeneration = tostring(iv.hyperVGeneration),
+    imagePublisher = tostring(properties.storageProfile.imageReference.publisher),
+    imageOffer = tostring(properties.storageProfile.imageReference.offer),
+    imageSku = tostring(properties.storageProfile.imageReference.sku),
+    imageVersion = tostring(properties.storageProfile.imageReference.exactVersion),
+    licenseType = tostring(properties.licenseType),
+    securityType = tostring(properties.securityProfile.securityType),
+    dataDiskCount = array_length(properties.storageProfile.dataDisks),
+    availabilitySet = tostring(split(tostring(properties.availabilitySet.id), '/')[8]),
+    bootDiagnostics = tostring(properties.diagnosticsProfile.bootDiagnostics.enabled),
+    timeCreated = tostring(properties.timeCreated),
+    tags = tostring(tags),
+    nicId = tolower(tostring(nic.id)),
+    osDiskId = tolower(tostring(properties.storageProfile.osDisk.managedDisk.id))
+| join kind=leftouter (
+    resources
+    | where type =~ 'microsoft.network/networkinterfaces'
+    | extend ipCount = array_length(properties.ipConfigurations)
+    | mv-expand ipc = properties.ipConfigurations
+    | where ipCount == 1 or ipc.properties.primary =~ 'true'
+    | extend subnetParts = split(tostring(ipc.properties.subnet.id), '/')
+    | project
+        nicId = tolower(id),
+        privateIp = tostring(ipc.properties.privateIPAddress),
+        vnet = tostring(subnetParts[8]),
+        subnet = tostring(subnetParts[10]),
+        nsg = tostring(split(tostring(properties.networkSecurityGroup.id), '/')[8]),
+        publicIpId = tolower(tostring(ipc.properties.publicIPAddress.id))
+  ) on nicId
+| join kind=leftouter (
+    resources
+    | where type =~ 'microsoft.network/publicipaddresses'
+    | project publicIpId = tolower(id), publicIp = tostring(properties.ipAddress)
+  ) on publicIpId
+| join kind=leftouter (
+    resources
+    | where type =~ 'microsoft.compute/disks'
+    | project
+        osDiskId = tolower(id),
+        osDiskSizeGB = toint(properties.diskSizeGB),
+        osDiskSku = tostring(sku.name),
+        osDiskEncryption = tostring(properties.encryption.type)
+  ) on osDiskId
+| project-away nicId1, publicIpId1, osDiskId1, nicId, publicIpId, osDiskId
+| order by subscriptionId asc, resourceGroup asc, name asc

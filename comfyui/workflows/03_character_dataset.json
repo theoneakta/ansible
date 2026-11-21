@@ -1,0 +1,134 @@
+{
+  "last_node_id": 11,
+  "last_link_id": 14,
+  "nodes": [
+    {
+      "id": 1, "type": "CheckpointLoaderSimple", "pos": [40, 200], "size": [320, 100],
+      "flags": {}, "order": 0, "mode": 0, "inputs": [],
+      "outputs": [
+        {"name": "MODEL", "type": "MODEL", "links": [10], "slot_index": 0},
+        {"name": "CLIP", "type": "CLIP", "links": [2, 3], "slot_index": 1},
+        {"name": "VAE", "type": "VAE", "links": [8], "slot_index": 2}
+      ],
+      "properties": {"Node name for S&R": "CheckpointLoaderSimple"},
+      "widgets_values": ["lustify_v9_zenith_sdxl.safetensors"]
+    },
+    {
+      "id": 8, "type": "IPAdapterUnifiedLoader", "pos": [40, 360], "size": [320, 80],
+      "flags": {}, "order": 2, "mode": 0,
+      "inputs": [
+        {"name": "model", "type": "MODEL", "link": 10},
+        {"name": "ipadapter", "type": "IPADAPTER", "link": null, "shape": 7}
+      ],
+      "outputs": [
+        {"name": "model", "type": "MODEL", "links": [11], "slot_index": 0},
+        {"name": "ipadapter", "type": "IPADAPTER", "links": [12], "slot_index": 1}
+      ],
+      "properties": {"Node name for S&R": "IPAdapterUnifiedLoader"},
+      "widgets_values": ["PLUS FACE (portraits)"]
+    },
+    {
+      "id": 10, "type": "LoadImage", "pos": [40, 500], "size": [320, 360],
+      "flags": {}, "order": 1, "mode": 0, "title": "Her face - load your chosen candidate",
+      "inputs": [],
+      "outputs": [
+        {"name": "IMAGE", "type": "IMAGE", "links": [13], "slot_index": 0},
+        {"name": "MASK", "type": "MASK", "links": null}
+      ],
+      "properties": {"Node name for S&R": "LoadImage"},
+      "widgets_values": ["her_face.png", "image"]
+    },
+    {
+      "id": 9, "type": "IPAdapter", "pos": [400, 520], "size": [320, 170],
+      "flags": {}, "order": 5, "mode": 0,
+      "inputs": [
+        {"name": "model", "type": "MODEL", "link": 11},
+        {"name": "ipadapter", "type": "IPADAPTER", "link": 12},
+        {"name": "image", "type": "IMAGE", "link": 13},
+        {"name": "attn_mask", "type": "MASK", "link": null, "shape": 7}
+      ],
+      "outputs": [{"name": "MODEL", "type": "MODEL", "links": [1], "slot_index": 0}],
+      "properties": {"Node name for S&R": "IPAdapter"},
+      "widgets_values": [0.8, 0, 1, "standard"]
+    },
+    {
+      "id": 2, "type": "CLIPTextEncode", "pos": [400, 60], "size": [460, 200],
+      "flags": {}, "order": 3, "mode": 0, "title": "Positive - change the scene each run",
+      "inputs": [{"name": "clip", "type": "CLIP", "link": 2}],
+      "outputs": [{"name": "CONDITIONING", "type": "CONDITIONING", "links": [4], "slot_index": 0}],
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "widgets_values": ["photo of a glamorous 28 year old Black woman, adult, (warm medium-deep brown skin, natural matte skin, even skin tone:1.35), curvy figure, (big natural breasts with natural teardrop shape and soft natural sag:1.15), slim waist, natural proportionate hips, (very round full bubble butt sticking out, high and lifted, thick athletic thighs:1.3), toned body, voluminous shoulder-length dark brown curly hair, warm soft smile, natural glowing makeup, brown eyes, full plump lips, soft rose lipstick, nude, sitting on the edge of a bed, looking at camera, luxury bedroom, soft window light, 85mm photo, sharp focus, detailed skin texture"]
+    },
+    {
+      "id": 3, "type": "CLIPTextEncode", "pos": [400, 300], "size": [460, 160],
+      "flags": {}, "order": 4, "mode": 0, "title": "Negative",
+      "inputs": [{"name": "clip", "type": "CLIP", "link": 3}],
+      "outputs": [{"name": "CONDITIONING", "type": "CONDITIONING", "links": [5], "slot_index": 0}],
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "widgets_values": ["(face asymmetry, eyes asymmetry, deformed eyes), (light skin, pale skin, fair skin, tan skin, olive skin:1.4), (latex, bodysuit, body paint, chocolate, shiny plastic skin, oiled skin:1.4), (oversized hips, flat butt, saggy butt, exaggerated cartoon curves, bbw:1.3), (fake breasts, breast implants, round augmented breasts:1.3), teen, young-looking, childlike, cartoon, anime, 3d render, plastic skin, blurry, lowres, bad anatomy, bad hands, extra fingers, extra limbs, watermark, text, logo"]
+    },
+    {
+      "id": 4, "type": "EmptyLatentImage", "pos": [760, 520], "size": [320, 110],
+      "flags": {}, "order": 1, "mode": 0, "inputs": [],
+      "outputs": [{"name": "LATENT", "type": "LATENT", "links": [6], "slot_index": 0}],
+      "properties": {"Node name for S&R": "EmptyLatentImage"},
+      "widgets_values": [832, 1216, 4]
+    },
+    {
+      "id": 5, "type": "KSampler", "pos": [900, 160], "size": [320, 270],
+      "flags": {}, "order": 6, "mode": 0,
+      "inputs": [
+        {"name": "model", "type": "MODEL", "link": 1},
+        {"name": "positive", "type": "CONDITIONING", "link": 4},
+        {"name": "negative", "type": "CONDITIONING", "link": 5},
+        {"name": "latent_image", "type": "LATENT", "link": 6}
+      ],
+      "outputs": [{"name": "LATENT", "type": "LATENT", "links": [7], "slot_index": 0}],
+      "properties": {"Node name for S&R": "KSampler"},
+      "widgets_values": [1, "randomize", 30, 4.5, "dpmpp_2m_sde", "karras", 1]
+    },
+    {
+      "id": 6, "type": "VAEDecode", "pos": [1260, 160], "size": [210, 50],
+      "flags": {}, "order": 7, "mode": 0,
+      "inputs": [
+        {"name": "samples", "type": "LATENT", "link": 7},
+        {"name": "vae", "type": "VAE", "link": 8}
+      ],
+      "outputs": [{"name": "IMAGE", "type": "IMAGE", "links": [9], "slot_index": 0}],
+      "properties": {"Node name for S&R": "VAEDecode"}
+    },
+    {
+      "id": 7, "type": "SaveImage", "pos": [1500, 160], "size": [420, 560],
+      "flags": {}, "order": 8, "mode": 0,
+      "inputs": [{"name": "images", "type": "IMAGE", "link": 9}],
+      "outputs": [],
+      "properties": {"Node name for S&R": "SaveImage"},
+      "widgets_values": ["character/dataset"]
+    },
+    {
+      "id": 11, "type": "Note", "pos": [1100, 520], "size": [380, 300],
+      "flags": {}, "order": 1, "mode": 0, "inputs": [], "outputs": [],
+      "properties": {},
+      "widgets_values": ["DATASET TIPS\n- Load her chosen face in 'Her face'. A clear front-facing close-up works best.\n- IPAdapter weight 0.8: raise to 0.9-1.0 if the face drifts, lower if images look stiff.\n- Each run, change the outfit, pose, setting and lighting in the green prompt. Mix: close-ups, half body, full body; nude and clothed (dress, lingerie, swimwear, jeans); indoor/outdoor; day/night.\n- Keep only images where she clearly looks like herself and hands/body are clean.\n- Target 25-40 keepers in C:\\comfyui\\output\\character\\dataset_*."]
+    }
+  ],
+  "links": [
+    [1, 9, 0, 5, 0, "MODEL"],
+    [2, 1, 1, 2, 0, "CLIP"],
+    [3, 1, 1, 3, 0, "CLIP"],
+    [4, 2, 0, 5, 1, "CONDITIONING"],
+    [5, 3, 0, 5, 2, "CONDITIONING"],
+    [6, 4, 0, 5, 3, "LATENT"],
+    [7, 5, 0, 6, 0, "LATENT"],
+    [8, 1, 2, 6, 1, "VAE"],
+    [9, 6, 0, 7, 0, "IMAGE"],
+    [10, 1, 0, 8, 0, "MODEL"],
+    [11, 8, 0, 9, 0, "MODEL"],
+    [12, 8, 1, 9, 1, "IPADAPTER"],
+    [13, 10, 0, 9, 2, "IMAGE"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

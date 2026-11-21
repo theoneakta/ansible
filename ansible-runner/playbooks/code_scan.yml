@@ -1,0 +1,160 @@
+---
+# Code scan of the GitHub repos on the code-quality host -> DefectDojo + SonarQube.
+#   Gitleaks (secrets, full history), Semgrep (SAST), MegaLinter (ansible-lint, shellcheck, bandit, eslint, ...)
+#   are re-imported into DefectDojo (site_defectdojo_url) under the same products as trivy_scan.yml's
+#   GitHub repos, so fixed findings get closed. sonar-scanner feeds SonarQube (site_sonarqube_url) directly.
+#   Server + timer: playbooks/code_quality.yml. Script: files/code_scan.sh.
+#   Vault host site_defectdojo_vault_host: vault_win_user/_password (API), optional github_token (private repos).
+# Run: ansible-playbook playbooks/code_scan.yml --vault-password-file /run/secrets/vault_pass
+#      -e code_repos=https://github.com/<user>/<repo>.git   (one repo, space-separated for several)
+# Nightly: systemd timer code-scan.timer on site_apps_host.
+# Hosts, addresses and URLs come from the runner's inventory and group_vars/all/site.yml (never git).
+
+- name: GitHub repos to scan
+  hosts: localhost
+  gather_facts: false
+  vars:
+    code_github_user: "{{ site_github_user | default('') }}"   # server site.yml; empty = no GitHub repos
+    dd: "{{ hostvars[site_defectdojo_vault_host] }}"
+  tasks:
+    # `hosts:` can't read group_vars (site.yml): put the code-quality host into an in-memory group
+    - name: Code-quality host
+      ansible.builtin.add_host:
+        name: "{{ site_quality_host }}"
+        groups: code_quality_host
+      changed_when: false
+
+    - name: List the repos (public; private too when the vault has a github_token)
+      ansible.builtin.uri:
+        url: "{{ 'https://api.github.com/user/repos?affiliation=owner&per_page=100' if dd.github_token | default('') else 'https://api.github.com/users/' ~ code_github_user ~ '/repos?per_page=100' }}"
+        headers: "{{ {'Authorization': 'Bearer ' ~ dd.github_token} if dd.github_token | default('') else {} }}"
+        return_content: true
+      when: code_repos is not defined and (code_github_user | length > 0 or dd.github_token | default('') | length > 0)
+      register: gh
+      no_log: true
+
+    - name: Remember the clone URLs (no forks, no archived repos)
+      ansible.builtin.set_fact:
+        code_scan_repos: "{{ code_repos.split() if code_repos is defined else ((gh.json if gh.json is defined else []) | rejectattr('fork') | rejectattr('archived') | map(attribute='clone_url') | list) }}"
+
+    - name: Repos
+      ansible.builtin.debug:
+        msg: "{{ code_scan_repos | map('basename') | list }}"
+
+- name: Scan on the code-quality host
+  hosts: code_quality_host
+  gather_facts: false
+  become: true
+  vars:
+    ansible_become_exe: sudo.ws
+    dd: "{{ hostvars[site_defectdojo_vault_host] }}"
+  tasks:
+    - name: Gitleaks, Semgrep, sonar-scanner, MegaLinter on each repo
+      ansible.builtin.script: files/code_scan.sh
+      environment:
+        CODE_REPOS: "{{ hostvars['localhost'].code_scan_repos | join(' ') }}"
+        GITHUB_TOKEN: "{{ dd.github_token | default('') }}"
+      register: scan
+      changed_when: false
+
+    - name: Scan summary
+      ansible.builtin.debug:
+        msg: "{{ scan.stdout_lines | last }}"
+
+    - name: Fetch the results
+      ansible.builtin.fetch:
+        src: /tmp/code-scan-results.tar.gz
+        dest: /tmp/code-scan-results/results.tar.gz
+        flat: true
+
+    - name: Remove the results archive from the host
+      ansible.builtin.file:
+        path: /tmp/code-scan-results.tar.gz
+        state: absent
+
+- name: Import into DefectDojo
+  hosts: localhost
+  gather_facts: false
+  vars:
+    dd_url: "{{ site_defectdojo_url }}"
+    dd: "{{ hostvars[site_defectdojo_vault_host] }}"
+    res: /tmp/code-scan-results
+    scan_types:
+      gitleaks: Gitleaks Scan
+      semgrep: Semgrep JSON Report
+      megalinter: SARIF
+    engagement_names:
+      gitleaks: Gitleaks
+      semgrep: Semgrep
+      megalinter: MegaLinter
+  tasks:
+    - name: Unpack the results
+      ansible.builtin.shell: |
+        set -e
+        rm -rf "{{ res }}/out"; mkdir -p "{{ res }}/out"
+        tar -xzf "{{ res }}/results.tar.gz" -C "{{ res }}/out"
+      changed_when: false
+
+    - name: Read the index
+      ansible.builtin.slurp:
+        src: "{{ res }}/out/index.tsv"
+      register: idx
+
+    - name: Build the result list
+      ansible.builtin.set_fact:
+        results: >-
+          {%- set out = [] -%}
+          {%- for line in (idx.content | b64decode).splitlines() if line -%}
+          {%-   set c = line.split('\t') -%}
+          {%-   set _ = out.append({'tool': c[0], 'repo': c[1], 'file': c[2], 'status': c[3]}) -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: Steps that failed
+      ansible.builtin.debug:
+        msg: "{{ results | rejectattr('status', 'equalto', 'ok') | map(attribute='tool') | zip(results | rejectattr('status', 'equalto', 'ok') | map(attribute='repo'), results | rejectattr('status', 'equalto', 'ok') | map(attribute='status')) | list }}"
+
+    - name: DefectDojo API token
+      ansible.builtin.uri:
+        url: "{{ dd_url }}/api/v2/api-token-auth/"
+        method: POST
+        body_format: json
+        body:
+          username: "{{ dd.vault_win_user }}"
+          password: "{{ dd.vault_win_password }}"
+      register: tok
+      no_log: true
+
+    - name: Re-import each result (creates product/engagement/test on first run, closes fixed findings)
+      ansible.builtin.uri:
+        url: "{{ dd_url }}/api/v2/reimport-scan/"
+        method: POST
+        headers:
+          Authorization: "Token {{ tok.json.token }}"
+        body_format: form-multipart
+        body:
+          scan_type: "{{ scan_types[item.tool] }}"
+          file:
+            filename: "{{ res }}/out/{{ item.file }}"
+            mime_type: application/json
+          auto_create_context: "true"
+          product_type_name: GitHub repos
+          product_name: "{{ item.repo }}"
+          engagement_name: "{{ engagement_names[item.tool] }}"
+          test_title: "{{ engagement_names[item.tool] }}"
+          close_old_findings: "true"
+          do_not_reactivate: "false"
+          minimum_severity: Info
+          active: "true"
+          verified: "false"
+        status_code: [200, 201]
+        timeout: 300
+      loop: "{{ results | selectattr('status', 'equalto', 'ok') | selectattr('tool', 'in', scan_types.keys() | list) | list }}"
+      loop_control:
+        label: "{{ item.tool }} {{ item.repo }}"
+      register: imp
+      changed_when: false
+
+    - name: Imported
+      ansible.builtin.debug:
+        msg: "{{ imp.results | length }} results imported into {{ dd_url }}; SonarQube: {{ site_sonarqube_url | default('-') }}"

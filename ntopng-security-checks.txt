@@ -1,0 +1,174 @@
+NTOPNG - SECURITY / BEHAVIOURAL CHECKS
+======================================
+Source : ntopng source code (github.com/ntop/ntopng, branch dev),
+         scripts/lua/modules/check_definitions/*  -  116 checks, 2026-10-23
+Where  : ntopng UI > Settings > Behavioural Checks (Flows / Hosts / Interfaces /
+         Networks / System / Syslog tabs). Each check can be enabled/disabled
+         and most have a threshold or allow-list.
+Note   : Some checks need ntopng Pro/Enterprise, ClickHouse (historical flows)
+         or a configured policy (Policies > Network Configuration) to fire.
+
+
+1. ROGUE / UNAUTHORIZED NETWORK SERVICES  (need Policies > Network Configuration)
+--------------------------------------------------------------------------------
+- Unexpected DHCP Server ...... DHCP server not in the allowed list (rogue DHCP)
+- Unexpected DNS Server ....... DNS server not in the allowed list (rogue DNS / DNS bypass)
+- Unexpected NTP Server ....... NTP server not in the allowed list
+- Unexpected SMTP Server ...... SMTP server not in the allowed list (rogue mail relay / spam bot)
+- Unexpected Gateway .......... Gateway not in the allowed list (rogue router)
+- Ghost Networks .............. Unknown subnets seen on an interface
+- Suspicious Device Protocol .. Device uses a protocol not allowed for its device type
+                                (Device Protocol Policies)
+
+
+2. LAYER 2 / ARP / SPOOFING
+---------------------------
+- IP/MAC Reassoc/Spoofing ..... IP previously seen with one MAC now seen with another
+                                (ARP spoofing / MITM)
+- Broadcast Domain Too Large .. ARP traffic between MACs of different broadcast domains
+- Broadcast Non-UDP Traffic ... Host sends to a broadcast address with a non-UDP protocol
+- VLAN Bidirectional Traffic .. Bidirectional flow in a monitored VLAN with a remote server
+
+
+3. SCANS, RECONNAISSANCE, FLOODS, DoS
+-------------------------------------
+- Port Scan ................... Host contacts many ports/services/networks without reply
+- SYN Scan Victim ............. Network receives too many unanswered SYNs/min
+- Network Discovery ........... Network discovery/sweep detected
+- Probing Attempt ............. Probing/scanning attempt detected in a flow
+- Susp. Domain Scan ........... Host queries too many domains on another host (ClickHouse)
+- Flow Flood .................. Host creates too many new client/server flows/sec
+- Flow Flood Victim ........... Network receives too many new server flows/sec
+- ICMP Flood .................. Too many ICMP packets/sec sent or received
+- Slow DoS .................... Slow DoS (Slowloris-style) attack
+- TCP No Data Exchanged ....... TCP flows ending with no data (scan indicator)
+- TCP Flow Reset .............. TCP flow reset
+- Unidirectional Flow ......... Traffic in one direction only (no answer)
+
+
+4. THREAT INTELLIGENCE / BLACKLISTS / REPUTATION
+------------------------------------------------
+- Blacklisted Flow ............ Blacklisted host or domain detected in a flow
+- Blacklisted Client Contact .. Remote blacklisted host contacts a local host
+- Blacklisted Server Contact .. Local host contacts a remote blacklisted host
+- Blacklisted Country ......... Traffic to/from configured countries (ISO codes, e.g. RU, CN)
+- Malware Host Contacted ...... Contact with a known malware host (nDPI)
+- Malicious Fingerprint ....... TLS fingerprint (JA3/JA4) known as malicious
+- Malicious SHA1 TLS Cert ..... TLS certificate SHA1 found on a blacklist
+- Risky ASN ................... Traffic with an ASN considered risky
+- Risky Domain ................ Traffic with a domain considered risky
+- Web Mining .................. Traffic with known cryptocurrency-mining hosts
+- Rare Destination ............ Rare/unusual destination hostname for this host
+- Countries Contacts .......... Host contacts more distinct countries than the threshold
+- Dangerous Host .............. Host above the score threshold for 5+ min; host is put
+                                in the "jailed hosts" pool for 30 min
+
+
+5. WEB / APPLICATION ATTACKS
+----------------------------
+- Possible Exploit ............ Possible exploit (e.g. Log4J / Log4Shell)
+- Possible SQL Injection ...... SQL injection attempt in HTTP
+- XSS Attack .................. Cross-site scripting attempt in HTTP
+- Possible RCE ................ Possible remote code execution attempt
+- HTTP Susp. URL .............. Suspicious URL
+- HTTP Susp. Header ........... Suspicious HTTP header
+- HTTP Susp. User-Agent ....... Suspicious/unusual User-Agent
+- HTTP Susp. Content .......... HTTP carrying content in an unexpected format
+- HTTP Obsolete Server ........ Obsolete HTTP server contacted
+- HTTP Error Code ............. HTTP error response codes
+- Crawler/Bot ................. Crawler/bot/robot detected
+- Binary App/.exe Transfer .... Executable download/upload (attempt)
+- Binary Data Transfer ........ Binary data download/upload (attempt)
+
+
+6. DNS ABUSE / TUNNELLING / EXFILTRATION
+----------------------------------------
+- Susp. DGA Domain Name ....... Domain looks algorithmically generated (malware C2)
+- Susp. DNS Traffic ........... Suspicious DNS traffic (e.g. DNS tunnelling)
+- Large DNS Packet (512+) ..... Oversized DNS packets
+- Fragmented DNS Message ...... Fragmented DNS packets
+- Invalid Characters .......... Invalid characters in DNS packets
+- Punycode IDN ................ IDN domain names (homograph attacks)
+- DNS Server Contacts ......... Host contacts more distinct DNS servers than the threshold
+- Domain Names Contacts ....... Host contacts more domain names than the threshold
+- Susp. Entropy ............... ICMP payload with suspicious entropy (data leak / tunnel)
+- Obfuscated Traffic .......... Traffic tunnelled/obfuscated to evade detection
+- Periodic Flow ............... Periodic flow (beaconing, possible C2)
+- Possible AI Inference Traffic  Flows towards AI inference services
+
+
+7. ENCRYPTION / TLS / SSH HYGIENE
+---------------------------------
+- Clear-Text Credentials ...... Credentials sent in clear text (FTP, HTTP, IMAP...)
+- Unsafe Protocol ............. Use of an unsafe protocol (Telnet, etc.)
+- Remote to Local Insecure Flow Remote server contacts a local host with an insecure protocol
+- SMB Insecure Version ........ SMBv1 / insecure SMB version
+- Obsolete SSH Client ......... Obsolete SSH client version or cipher
+- Obsolete SSH Server ......... Obsolete SSH server version or cipher
+- Obsolete non-PQC Flow ....... SSH/TLS/QUIC/IPsec flow not post-quantum compliant
+- Obsolete non-PQC Host ....... Host not post-quantum compliant
+- TLS Cert About To Expire .... TLS certificate nearly expired
+- Missing SNI TLS Extension ... TLS without SNI
+- TLS ALPN/SNI Mismatch ....... ALPN does not match the SNI
+- TLS (probably) Not HTTPS .... TLS used for something other than HTTPS
+- Numeric Hostname/SNI ........ HTTP/TLS/QUIC using an IP instead of a hostname
+- Anonymous Subscriber ........ Source IP anonymized (e.g. iCloud Private Relay)
+
+
+8. PROTOCOL MISUSE / POLICY
+---------------------------
+- Known Proto on Non-Std Port . Known protocol on a non-standard port
+- Mismatching Protocol with IP  Detected protocol does not match the server IP
+- Desktop/File Sharing ........ Remote desktop or file-sharing session
+- Remote Access ............... Remote access session (RDP, VNC, TeamViewer...) ended
+- Remote Connection ........... Host has an active remote-access flow
+- Remote to Remote Flow ....... Flow with remote client and remote server (transit traffic)
+- NTP Server Contacts ......... Host contacts more distinct NTP servers than the threshold
+- SMTP Server Contacts ........ Host contacts more distinct SMTP servers than the threshold
+                                (spam bot indicator)
+- Malformed Packet ............ Malformed packet
+
+
+9. INDUSTRIAL (OT / SCADA - IEC 60870-5-104)
+--------------------------------------------
+- IEC Invalid Transition ...... Invalid IEC 104 transition
+- IEC Invalid Command Transition  Invalid command/measure transition
+- IEC Unexpected TypeID ....... Unexpected TypeID in IEC 104
+
+
+10. NETWORK HEALTH / PERFORMANCE  (not security, but can hide attacks)
+---------------------------------------------------------------------
+- TCP Issues .................. Retransmissions, out-of-order, zero window
+- TCP Packets Issues .......... Retransmissions / out-of-order / loss above threshold
+- TCP Zero Window ............. TCP window set to zero
+- Minor Issues ................ Minor packet issues
+- Low Goodput Ratio ........... Low goodput on a flow
+- Network Issues .............. Retransmissions, fragments, packet loss on a network
+- Packet Drops ................ % of dropped packets on an interface
+- No Traffic Activity ......... No activity on an interface
+- No Exporter Activity ........ No activity from a flow exporter (NetFlow/sFlow/IPFIX)
+
+
+11. EXTERNAL SOURCES / CUSTOM CHECKS
+------------------------------------
+- External Alert .............. Flow alerts from external sources (e.g. Suricata)
+- Suricata (syslog) ........... Collect Suricata alerts and metadata via syslog
+- Host Log (syslog) ........... Host syslog messages by severity
+- nBox (syslog) ............... Events from nBox appliances
+- Host External Check (REST) .. Host alert pushed by an external script via REST API
+- Flow User Check Script ...... Custom Lua script on flows
+- Host User Check Script ...... Custom Lua script on hosts
+- BGP Prefix Update ........... BGP prefix update notifications
+
+
+12. NTOPNG SELF-MONITORING / SYSTEM
+-----------------------------------
+- Intrusion Detection and Prevention Log  Hosts added to/removed from the jailed pool
+- System Error ................ ntopng failure
+- Disk Space Low .............. Data / recording volume usage above threshold
+- System Alerts Drops ......... System alerts dropped (queue full)
+- Interface Alerts Drops ...... Interface alerts dropped
+- Exporters Limit Exceeded .... More exporters than the license allows
+- Redis Reads Writes Exceeded . Anomalous Redis activity
+- Periodic Activity Not Executed / Slow Periodic Activity (system and interface)
+- Not Purged .................. Internal flow-purge bug detection
