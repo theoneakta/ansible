@@ -5,43 +5,8 @@ OS / Core / add-on / firmware updates, integrations) over a private NetBird
 network. It gives no access to cameras, alarms, alerts, notifications,
 locations or sensor values.
 
-```mermaid
-flowchart LR
-  subgraph home["Customer's home"]
-    subgraph box["Home Assistant box"]
-      subgraph addon["Remote Support add-on (own network namespace)"]
-        nb["NetBird peer<br/>groups ha-boxes, box-&lt;peer&gt;"]
-        relay["Phone HTTPS :443<br/>cert for &lt;name&gt;.site_phone_domain<br/>key made on the box"]
-        agent["Agent :8765<br/>allowlist only"]
-        panel["Owner panel<br/>HA ingress :8099"]
-      end
-      ha["Supervisor / Core APIs"]
-    end
-  end
-  phone["Owner's phones<br/>NetBird app, group phones-&lt;peer&gt;"]
-  subgraph vps["VPS"]
-    npm["Nginx Proxy Manager"]
-    mgmt["netbird-server<br/>netbird.yml"]
-    subgraph hs["/opt/ha-support"]
-      peer["ha-support-netbird<br/>NetBird peer, group ha-support"]
-      portal["portal :8080<br/>shares the peer's network"]
-    end
-  end
-  staff["Staff browser"]
-  cf["Cloudflare DNS + Let's Encrypt"]
-
-  staff -- "https support host" --> npm --> portal
-  portal --- peer
-  peer == "policy ha-support-access<br/>TCP 8765, one way" ==> agent
-  phone == "policy phones-&lt;peer&gt;<br/>TCP 443, own box only" ==> relay
-  relay --> ha
-  agent --> ha
-  panel --- agent
-  nb -.-> mgmt
-  peer -.-> mgmt
-  phone -.-> mgmt
-  portal -- "certbot DNS-01 (box CSR),<br/>A record to the box's NetBird IP" --> cf
-```
+How it fits together (diagram): see the add-on repository README,
+https://github.com/DomovaInc/ha-remote-support.
 
 | Part | Where | What |
 | --- | --- | --- |
