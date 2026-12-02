@@ -1,0 +1,346 @@
+# Remote Support portal on the VPS, next to the NetBird server (netbird.yml).
+#   Portal:   ha-support/portal in the repo; copy it to playbooks/files/ha-support-portal on the
+#             runner before a run (the playbook ships it to the VPS and builds it there).
+#   Network:  the portal shares a network namespace with a NetBird client (container
+#             ha-support-netbird) in group ha-support, so it reaches customers' boxes (group
+#             ha-boxes) on the agent port. NPM reaches the portal at ha-support-netbird:8080.
+#   NetBird:  needs an admin service-user token (NetBird dashboard > Team > Service Users >
+#             create, role Admin > create token) as vault_api_token in the vault of the web
+#             inventory host named like site_netbird_host (override with netbird_api_token).
+#             The portal creates/keeps the groups and the policy ha-support -> ha-boxes TCP 8765.
+#   Name:     site_ha_support_host (server site.yml), Cloudflare A record -> VPS (proxied or DNS only).
+#   Phones:   site_phone_domain (e.g. home.example.com): each box gets <name>.<domain> -> its NetBird address
+#             and a Let's Encrypt certificate (box makes the key; certbot DNS-01 here). Needs a Cloudflare
+#             API token with Zone > DNS > Edit on that zone as vault_cloudflare_dns_token (group vault),
+#             or cloudflare_dns_token. site_acme_email optional (Let's Encrypt expiry mails).
+#   Login:    first start creates user admin; its temporary password is in
+#             {{ hs_dir }}/data/initial_admin_password (removed at the first password change).
+# Run: ansible-playbook playbooks/ha_support_portal.yml --vault-password-file /run/secrets/vault_pass
+
+- name: Remote Support portal
+  hosts: "{{ ha_support_target | default('vps') }}"
+  gather_facts: false
+  become: true
+  vars:
+    hs_dir: /opt/ha-support
+    hs_src: "{{ playbook_dir }}/files/ha-support-portal/"
+    hs_domain: "{{ site_ha_support_host }}"
+    hs_provider: "{{ site_ha_support_provider | default('your support provider') }}"
+    nb_domain: "{{ site_netbird_host }}"
+    nb_api: "https://{{ site_netbird_host }}/api"
+    nb_client_image: docker.io/netbirdio/netbird:0.83.2
+    npm_container: nginx-proxy-manager
+    npm_network: uptimekuma_default
+    npm_api: http://127.0.0.1:81/api
+    npm_login: "{{ hostvars[site_npm_vault_host] }}"
+    vault_netbird_api_token: "{{ netbird_api_token | default(hostvars[site_netbird_host].vault_api_token | default('')) }}"
+  tasks:
+    - name: Site values and token are set
+      ansible.builtin.assert:
+        that:
+          - site_ha_support_host | default('') | length > 0
+          - site_netbird_host | default('') | length > 0
+          - vault_netbird_api_token | default('') | length > 0
+        fail_msg: set site_ha_support_host + site_netbird_host (site.yml) and vault_api_token on the web host named site_netbird_host
+
+    - name: Directories
+      ansible.builtin.file:
+        path: "{{ item.p }}"
+        state: directory
+        owner: "{{ item.o | default('root') }}"
+        mode: "{{ item.m | default('0750') }}"
+      loop:
+        - { p: "{{ hs_dir }}" }
+        - { p: "{{ hs_dir }}/portal" }
+        - { p: "{{ hs_dir }}/data", o: "1000", m: "0700" }
+        - { p: "{{ hs_dir }}/netbird-client/lib", m: "0700" }
+        - { p: "{{ hs_dir }}/netbird-client/etc", m: "0700" }
+
+    - name: Portal source
+      ansible.builtin.copy:
+        src: "{{ hs_src }}"
+        dest: "{{ hs_dir }}/portal/"
+        mode: preserve
+      register: hs_code
+
+    # ---------------- NetBird: group + one-off key for the portal's own peer ----------------
+    - name: NetBird groups
+      ansible.builtin.uri:
+        url: "{{ nb_api }}/groups"
+        headers: { Authorization: "Token {{ vault_netbird_api_token }}" }
+      register: nb_groups
+      no_log: true
+
+    - name: Create the ha-support and ha-boxes groups
+      ansible.builtin.uri:
+        url: "{{ nb_api }}/groups"
+        method: POST
+        headers: { Authorization: "Token {{ vault_netbird_api_token }}" }
+        body_format: json
+        body: { name: "{{ item }}", peers: [] }
+      loop: "{{ ['ha-support', 'ha-boxes'] | difference(nb_groups.json | map(attribute='name')) }}"
+      register: nb_group_new
+      no_log: true
+
+    - name: Is the portal's NetBird client already enrolled
+      ansible.builtin.find:
+        paths: ["{{ hs_dir }}/netbird-client/lib", "{{ hs_dir }}/netbird-client/etc"]
+        recurse: true
+      register: nb_state
+
+    - name: ha-support group id
+      ansible.builtin.set_fact:
+        nb_support_gid: >-
+          {{ ((nb_groups.json + (nb_group_new.results | selectattr('json', 'defined') | map(attribute='json') | list))
+              | selectattr('name', 'equalto', 'ha-support') | first).id }}
+
+    - name: One-off setup key for the portal peer
+      ansible.builtin.uri:
+        url: "{{ nb_api }}/setup-keys"
+        method: POST
+        headers: { Authorization: "Token {{ vault_netbird_api_token }}" }
+        body_format: json
+        body:
+          name: support-portal
+          type: one-off
+          expires_in: 3600
+          revoked: false
+          auto_groups: ["{{ nb_support_gid }}"]
+          usage_limit: 1
+          ephemeral: false
+      register: nb_key
+      when: nb_state.matched == 0
+      no_log: true
+
+    - name: netbird.env (setup key, used once)
+      ansible.builtin.copy:
+        dest: "{{ hs_dir }}/netbird.env"
+        mode: "0600"
+        content: |
+          NB_SETUP_KEY={{ nb_key.json.key }}
+      when: nb_state.matched == 0
+      no_log: true
+
+    - name: netbird.env exists
+      ansible.builtin.file:
+        path: "{{ hs_dir }}/netbird.env"
+        state: touch
+        mode: "0600"
+        modification_time: preserve
+        access_time: preserve
+
+    - name: portal.env
+      ansible.builtin.copy:
+        dest: "{{ hs_dir }}/portal.env"
+        mode: "0600"
+        content: |
+          NB_API_URL=http://netbird-server/api
+          NB_API_TOKEN={{ vault_netbird_api_token }}
+          NB_MANAGEMENT_URL=https://{{ nb_domain }}
+          PROVIDER_NAME={{ hs_provider }}
+          PHONE_DOMAIN={{ site_phone_domain | default('') }}
+          CF_API_TOKEN={{ cloudflare_dns_token | default(vault_cloudflare_dns_token | default('')) }}
+          ACME_EMAIL={{ site_acme_email | default('') }}
+      register: hs_env
+      no_log: true
+
+    - name: docker-compose.yml
+      ansible.builtin.copy:
+        dest: "{{ hs_dir }}/docker-compose.yml"
+        mode: "0640"
+        content: |
+          # Written by ha_support_portal.yml (ansible-runner) - edits here are overwritten.
+          x-logging: &logging
+            driver: json-file
+            options: { max-size: "20m", max-file: "2" }
+          services:
+            netbird:
+              image: {{ nb_client_image }}
+              container_name: ha-support-netbird
+              restart: unless-stopped
+              cap_add: [NET_ADMIN, SYS_RESOURCE]
+              devices: [/dev/net/tun]
+              env_file: ./netbird.env
+              environment:
+                NB_MANAGEMENT_URL: https://{{ nb_domain }}
+                NB_HOSTNAME: support-portal
+                NB_LOG_LEVEL: warn
+                NB_DISABLE_DNS: "true"
+              volumes:
+                - ./netbird-client/lib:/var/lib/netbird
+                - ./netbird-client/etc:/etc/netbird
+              networks: [npm]
+              logging: *logging
+            portal:
+              build: ./portal
+              image: ha-support-portal:local
+              container_name: ha-support-portal
+              restart: unless-stopped
+              network_mode: "service:netbird"
+              env_file: ./portal.env
+              volumes:
+                - ./data:/data
+              depends_on: [netbird]
+              logging: *logging
+          networks:
+            npm:
+              name: {{ npm_network }}
+              external: true
+      register: hs_compose
+
+    - name: Build and start
+      ansible.builtin.command: docker compose up -d --build --remove-orphans
+      args:
+        chdir: "{{ hs_dir }}"
+      changed_when: true
+
+    - name: Recreate the portal after a code or settings change
+      ansible.builtin.command: docker compose up -d --force-recreate portal
+      args:
+        chdir: "{{ hs_dir }}"
+      when: hs_code.changed or hs_env.changed or hs_compose.changed
+      changed_when: true
+
+    - name: Portal answers (from NPM's container)
+      ansible.builtin.command: docker exec {{ npm_container }} curl -s -o /dev/null -w '%{http_code}' http://ha-support-netbird:8080/api/me
+      register: hs_up
+      until: hs_up.stdout == '401'
+      retries: 30
+      delay: 3
+      changed_when: false
+
+    # NB_MANAGEMENT_URL only counts at the first enrollment; the client keeps the server it enrolled with.
+    # After the NetBird name changes (site_netbird_host), point the enrolled client at the new name.
+    - name: Server the portal's NetBird client uses
+      ansible.builtin.command: docker exec ha-support-netbird netbird status --json
+      register: hs_nb_json
+      changed_when: false
+      failed_when: false
+
+    - name: Move the portal's NetBird client to {{ site_netbird_host }}
+      ansible.builtin.command: >-
+        docker exec ha-support-netbird sh -c
+        'netbird down >/dev/null 2>&1; netbird up --management-url https://{{ site_netbird_host }} --hostname support-portal'
+      vars:
+        hs_nb_url: "{{ ((hs_nb_json.stdout | default('', true) or '{}') | from_json).get('management', {}).get('url', '') }}"
+      when: hs_nb_url | length > 0 and (hs_nb_url | urlsplit('hostname')) != site_netbird_host
+
+    - name: Portal's NetBird peer
+      ansible.builtin.command: docker exec ha-support-netbird netbird status
+      register: hs_nb
+      changed_when: false
+      failed_when: false
+
+    # ---------------- Nginx Proxy Manager ----------------
+    - name: NPM login
+      ansible.builtin.uri:
+        url: "{{ npm_api }}/tokens"
+        method: POST
+        body_format: json
+        body:
+          identity: "{{ npm_login.vault_win_user }}"
+          secret: "{{ npm_login.vault_win_password }}"
+      register: npm_tok
+      no_log: true
+
+    - name: NPM certificates and proxy hosts
+      ansible.builtin.uri:
+        url: "{{ npm_api }}/nginx/{{ item }}"
+        headers: { Authorization: "Bearer {{ npm_tok.json.token }}" }
+      loop: [certificates, proxy-hosts]
+      register: npm_lists
+
+    - name: Existing entries for the portal name
+      ansible.builtin.set_fact:
+        hs_cert: "{{ npm_lists.results[0].json | selectattr('domain_names', 'equalto', [hs_domain]) | first | default({}) }}"
+        hs_host: "{{ npm_lists.results[1].json | selectattr('domain_names', 'equalto', [hs_domain]) | first | default({}) }}"
+
+    - name: DNS points at this VPS (needed for the HTTP-01 certificate)
+      ansible.builtin.shell: |
+        want=$(curl -4s https://api.ipify.org)
+        got=$(getent ahostsv4 {{ hs_domain }} | awk 'NR==1{print $1}')
+        echo "dns=$got vps=$want"
+        [ -n "$got" ] || exit 1
+        [ "$got" = "$want" ] && exit 0
+        # Cloudflare-proxied (orange cloud): HTTP-01 still reaches NPM through Cloudflare
+        curl -s -m 10 https://www.cloudflare.com/ips-v4 | python3 -c '
+        import ipaddress, sys
+        ip = ipaddress.ip_address(sys.argv[1])
+        sys.exit(0 if any(ip in ipaddress.ip_network(n) for n in sys.stdin.read().split()) else 1)' "$got" \
+          && echo "proxied by Cloudflare"
+      register: hs_dns
+      changed_when: false
+      failed_when: false
+      when: hs_cert | length == 0
+
+    - name: Stop when DNS is not ready
+      ansible.builtin.fail:
+        msg: >-
+          {{ hs_domain }} does not resolve to this VPS yet ({{ hs_dns.stdout }}). Add a Cloudflare
+          A record (DNS only), then re-run. The portal containers are already running.
+      when: hs_cert | length == 0 and hs_dns.rc != 0
+
+    - name: Request the Let's Encrypt certificate
+      ansible.builtin.uri:
+        url: "{{ npm_api }}/nginx/certificates"
+        method: POST
+        headers: { Authorization: "Bearer {{ npm_tok.json.token }}" }
+        body_format: json
+        body:
+          provider: letsencrypt
+          domain_names: ["{{ hs_domain }}"]
+          meta: { dns_challenge: false }
+        status_code: [200, 201]
+        timeout: 180
+      register: hs_cert_new
+      when: hs_cert | length == 0
+
+    - name: Create or update the NPM proxy host
+      ansible.builtin.uri:
+        url: "{{ npm_api }}/nginx/proxy-hosts{{ ('/' ~ hs_host.id) if hs_host else '' }}"
+        method: "{{ 'PUT' if hs_host else 'POST' }}"
+        headers: { Authorization: "Bearer {{ npm_tok.json.token }}" }
+        body_format: json
+        body:
+          domain_names: ["{{ hs_domain }}"]
+          forward_scheme: http
+          forward_host: ha-support-netbird
+          forward_port: 8080
+          certificate_id: "{{ (hs_cert.id | default(hs_cert_new.json.id)) | int }}"
+          ssl_forced: true
+          http2_support: true
+          block_exploits: true
+          allow_websocket_upgrade: false
+          caching_enabled: false
+          hsts_enabled: true
+          hsts_subdomains: false
+          access_list_id: 0
+          advanced_config: |
+            proxy_read_timeout 240s;
+            add_header Strict-Transport-Security "max-age=31536000" always;
+          locations: []
+          meta: {}
+        status_code: [200, 201]
+      register: hs_host_saved
+      changed_when: not hs_host or hs_host.forward_host != 'ha-support-netbird'
+
+    - name: Public check
+      ansible.builtin.uri:
+        url: "https://{{ hs_domain }}/api/me"
+        status_code: 401
+      register: hs_public
+      retries: 10
+      delay: 6
+      until: hs_public.status == 401
+
+    - name: First admin password waiting?
+      ansible.builtin.stat:
+        path: "{{ hs_dir }}/data/initial_admin_password"
+      register: hs_pw
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg:
+          - "https://{{ hs_domain }} is up"
+          - "portal peer: {{ (hs_nb.stdout_lines | select('search', 'NetBird IP|Management') | list) | join(' | ') }}"
+          - "{{ ('first sign-in: user admin, temporary password in ' ~ hs_dir ~ '/data/initial_admin_password on the VPS') if hs_pw.stat.exists else 'admin password already set' }}"
