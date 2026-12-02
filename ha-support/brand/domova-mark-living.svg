@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Domova: a living room seen from above, inside the D</title>
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4b3300"/><stop offset="1" stop-color="#6a4a00"/>
+    </linearGradient>
+    <clipPath id="floor"><path d="M226 166H500A346 346 0 0 1 500 858H226Z"/></clipPath>
+  </defs>
+  <!-- exterior wall: the D -->
+  <path d="M170 110H500A402 402 0 0 1 500 914H170Z" fill="url(#wall)"/>
+  <!-- floor -->
+  <path d="M226 166H500A346 346 0 0 1 500 858H226Z" fill="#f7f0e3"/>
+  <g clip-path="url(#floor)">
+    <!-- rug -->
+    <rect x="318" y="318" width="360" height="330" rx="14" fill="#e6d2a8"/>
+    <rect x="340" y="340" width="316" height="286" rx="8" fill="none" stroke="#d2b882" stroke-width="8"/>
+    <!-- TV console on the top wall -->
+    <rect x="380" y="190" width="250" height="36" rx="8" fill="#5a3f00"/>
+    <rect x="430" y="232" width="150" height="10" rx="5" fill="#2f2200"/>
+    <!-- coffee table -->
+    <rect x="420" y="430" width="160" height="110" rx="18" fill="#6b4b0a"/>
+    <circle cx="470" cy="485" r="16" fill="#e6d2a8"/>
+    <!-- sofa, facing the TV -->
+    <rect x="290" y="690" width="420" height="110" rx="30" fill="#6b4b0a"/>
+    <rect x="290" y="610" width="78" height="190" rx="28" fill="#5a3f00"/>
+    <rect x="632" y="610" width="78" height="190" rx="28" fill="#5a3f00"/>
+    <rect x="378" y="640" width="118" height="80" rx="16" fill="#a57a2c"/>
+    <rect x="504" y="640" width="118" height="80" rx="16" fill="#a57a2c"/>
+    <!-- armchair by the curve -->
+    <rect x="712" y="400" width="112" height="130" rx="26" fill="#5a3f00"/>
+    <rect x="712" y="420" width="78" height="90" rx="16" fill="#a57a2c"/>
+    <!-- floor lamp, plant -->
+    <circle cx="742" cy="318" r="30" fill="#f2c45a"/><circle cx="742" cy="318" r="12" fill="#b8860b"/>
+    <circle cx="282" cy="808" r="34" fill="#5f7d3a"/><circle cx="270" cy="796" r="14" fill="#86a65a"/>
+  </g>
+  <!-- door in the top wall: opening + swing -->
+  <rect x="248" y="109" width="94" height="58" fill="#f7f0e3"/>
+  <path d="M248 166L248 260" stroke="#5a3f00" stroke-width="10" stroke-linecap="round"/>
+  <path d="M342 166A94 94 0 0 1 248 260" fill="none" stroke="#5a3f00" stroke-width="5" stroke-dasharray="10 9"/>
+</svg>

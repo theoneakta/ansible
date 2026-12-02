@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stand-in for the netbird CLI: remembers the server it was told to use, logs every call.
+D="${RS_DATA:-/tmp}"
+echo "$*" >> "$D/stub_calls"
+case "$1" in
+  status)
+    url=$(cat "$D/stub_mgmt" 2>/dev/null || echo https://nb.example.com)
+    echo "{\"management\":{\"connected\":true,\"url\":\"$url\"},\"netbirdIp\":\"127.0.0.1/16\",\"fqdn\":\"ha-test-family.netbird.cloud\"}";;
+  up)
+    while [ $# -gt 0 ]; do [ "$1" = "--management-url" ] && echo "$2" > "$D/stub_mgmt"; shift; done
+    echo "Connected";;
+  *) echo "stub netbird $*";;
+esac
