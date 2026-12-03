@@ -572,7 +572,8 @@ async def agent_hello(c, box):
         return
     try:
         async with NB.http.get(f"http://{box['ip']}:{AGENT_PORT}/v1/hello", timeout=ClientTimeout(total=4),
-                               headers={"Authorization": f"Bearer {c['agent_token']}"}) as r:
+                               headers={"Authorization": f"Bearer {c['agent_token']}",
+                                        **({"X-Portal-URL": PORTAL_URL} if PORTAL_URL else {})}) as r:
             if r.status == 200:
                 d = await r.json(content_type=None)
                 box["agent"], box["agent_state"] = d.get("agent"), d.get("state")
@@ -1042,6 +1043,11 @@ async def phone_loop():
                     last_err[cid] = e.text
             except Exception as e:  # noqa: BLE001 - one box must not stop the others
                 print("phone access:", cid, e.__class__.__name__, e)
+        if PORTAL_URL and peers:  # a hello tells each box where to ask for phone codes (owner's "Add a phone")
+            for c in db().execute("SELECT * FROM customers").fetchall():
+                p = match_peer(peers, c["peer_name"])
+                if p and p.get("connected"):
+                    await agent_hello(c, {"online": True, "ip": p["ip"]})
         await asyncio.sleep(PHONE_LOOP_SECONDS)
 
 
