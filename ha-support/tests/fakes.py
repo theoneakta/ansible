@@ -18,7 +18,8 @@ async def sup(request):
         "/host/info": {"hostname": "homeassistant", "operating_system": "Home Assistant OS 16.2", "disk_total": 58.0, "disk_used": 12.3, "disk_free": 45.7},
         "/resolution/info": {"unsupported": [], "unhealthy": [], "issues": [], "suggestions": []},
         "/info": {"machine": "raspberrypi5-64"},
-        "/addons/self/info": {"slug": "91864324_remote_support", "ingress_panel": False},
+        "/addons/self/info": {"slug": "91864324_remote_support", "ingress_panel": False, "network": {"8100/tcp": 8100}},
+        "/network/info": {"interfaces": [{"interface": "end0", "primary": True, "ipv4": {"address": ["192.0.2.10/24"]}}]},
         "/store/repositories": [{"slug": "core", "name": "Official add-ons", "source": "core"},
                                 {"slug": "91864324", "name": "Domova add-ons", "source": "https://github.com/DomovaInc/ha-remote-support"},
                                 {"slug": "a0268524", "name": "Josh's add-ons", "source": "https://github.com/joshgetter/hassio-addons"}],
@@ -61,7 +62,18 @@ STATES = [
     {"entity_id": "camera.front_door", "state": "unavailable", "attributes": {"entity_picture": "/api/camera_proxy/camera.front_door?token=SECRET"}},
     {"entity_id": "sensor.living_temp", "state": "21.4", "attributes": {}},
     {"entity_id": "sensor.garage_temp", "state": "unavailable", "attributes": {}},
+    # household: rooms
+    {"entity_id": "light.emma_lamp", "state": "off", "attributes": {"friendly_name": "Emma's lamp", "supported_color_modes": ["brightness"]}},
+    {"entity_id": "media_player.emma_speaker", "state": "paused", "attributes": {"friendly_name": "Emma's speaker", "volume_level": 0.3}},
+    {"entity_id": "switch.emma_pc_plug", "state": "on", "attributes": {"friendly_name": "Gaming PC plug"}},
+    {"entity_id": "light.kitchen", "state": "on", "attributes": {"friendly_name": "Kitchen", "brightness": 200}},
+    {"entity_id": "light.hall", "state": "off", "attributes": {"friendly_name": "Hall"}},
+    {"entity_id": "lock.front_door", "state": "locked", "attributes": {"friendly_name": "Front door"}},
+    {"entity_id": "lock.emma_window", "state": "locked", "attributes": {"friendly_name": "Emma's window lock"}},
+    {"entity_id": "switch.kitchen_config", "state": "on", "attributes": {"friendly_name": "Kitchen plug LED"}},
 ]
+AREAS = [{"area_id": "emma_room", "name": "Emma's room"}, {"area_id": "kitchen", "name": "Kitchen"}, {"area_id": "entrance", "name": "Entrance"}]
+DEVICES = [{"id": "dev_emma_lamp", "area_id": "emma_room"}, {"id": "dev_kitchen", "area_id": "kitchen"}]
 ENTRIES = [
     {"entry_id": "e1", "domain": "esphome", "title": "Kitchen plug", "state": "loaded", "source": "zeroconf"},
     {"entry_id": "e2", "domain": "frigate", "title": "Frigate", "state": "loaded", "source": "user"},
@@ -76,7 +88,15 @@ REGISTRY = [
     {"entity_id": "sensor.living_temp", "config_entry_id": "e1"},
     {"entity_id": "sensor.garage_temp", "config_entry_id": "e1"},
     {"entity_id": "camera.front_door", "config_entry_id": "e2"},
+    {"entity_id": "light.emma_lamp", "device_id": "dev_emma_lamp", "area_id": None},  # room from its device
+    {"entity_id": "media_player.emma_speaker", "area_id": "emma_room"},
+    {"entity_id": "switch.emma_pc_plug", "area_id": "emma_room"},
+    {"entity_id": "light.kitchen", "device_id": "dev_kitchen"},
+    {"entity_id": "switch.kitchen_config", "device_id": "dev_kitchen", "entity_category": "config"},
+    {"entity_id": "lock.front_door", "area_id": "entrance"},
+    {"entity_id": "lock.emma_window", "area_id": "emma_room"},
 ]
+SUBS = []  # (websocket, subscription id) for state_changed
 FLOWS = {"flow0001": {"flow_id": "flow0001", "handler": "shelly", "type": "form", "step_id": "user",
                 "data_schema": [{"name": "host", "type": "string", "required": True}], "errors": {}}}
 
@@ -116,24 +136,44 @@ async def core(request):
     return web.json_response({}, status=404)
 
 async def ws(request):
+    """Like Core's websocket: many requests on one connection, and state_changed subscriptions."""
     w = web.WebSocketResponse(); await w.prepare(request)
     await w.send_json({"type": "auth_required"})
     await w.receive_json(); await w.send_json({"type": "auth_ok"})
-    m = await w.receive_json()
-    CALLS.append(f"WS {m['type']}")
-    if m["type"] == "config/entity_registry/get":
-        reg = next((x for x in REGISTRY if x["entity_id"] == m["entity_id"]), None)
-        await w.send_json({"id": m["id"], "type": "result", "success": bool(reg), "result": reg, "error": None if reg else {"code": "not_found"}})
-        await w.close(); return w
-    if m["type"] in ("marketplace/info", "marketplace/warning/accept"):
-        if m["type"].endswith("accept"): MARKET["accepted"] = True
-        await w.send_json({"id": m["id"], "type": "result", "success": True, "result": {"warning_accepted": MARKET["accepted"]}})
-        await w.close(); return w
-    res = REGISTRY if m["type"] == "config/entity_registry/list" else [
-        {"flow_id": "flow0001", "handler": "shelly", "step_id": "user", "context": {"source": "zeroconf", "title_placeholders": {"name": "Shelly Plug S"}}},
-        {"flow_id": "flow0003", "handler": "onvif", "step_id": "user", "context": {"source": "zeroconf"}}]
-    await w.send_json({"id": m["id"], "type": "result", "success": True, "result": res})
-    await w.close(); return w
+    try:
+        async for msg in w:
+            m = json.loads(msg.data)
+            CALLS.append(f"WS {m['type']}")
+            res, ok = None, True
+            if m["type"] == "config/entity_registry/get":
+                res = next((x for x in REGISTRY if x["entity_id"] == m["entity_id"]), None); ok = bool(res)
+            elif m["type"] in ("marketplace/info", "marketplace/warning/accept"):
+                if m["type"].endswith("accept"): MARKET["accepted"] = True
+                res = {"warning_accepted": MARKET["accepted"]}
+            elif m["type"] == "config/entity_registry/list": res = REGISTRY
+            elif m["type"] == "config/area_registry/list": res = AREAS
+            elif m["type"] == "config/device_registry/list": res = DEVICES
+            elif m["type"] == "get_states": res = STATES
+            elif m["type"] == "subscribe_events":
+                if m.get("event_type") == "state_changed": SUBS.append((w, m["id"]))
+            else:
+                res = [{"flow_id": "flow0001", "handler": "shelly", "step_id": "user", "context": {"source": "zeroconf", "title_placeholders": {"name": "Shelly Plug S"}}},
+                       {"flow_id": "flow0003", "handler": "onvif", "step_id": "user", "context": {"source": "zeroconf"}}]
+            await w.send_json({"id": m["id"], "type": "result", "success": ok, "result": res, "error": None if ok else {"code": "not_found"}})
+    finally:
+        SUBS[:] = [x for x in SUBS if x[0] is not w]
+    return w
+
+async def set_state(request):
+    """Test hook: a device changed (pushes state_changed to subscribers)."""
+    b = await request.json()
+    st = next((x for x in STATES if x["entity_id"] == b["entity_id"]), None)
+    if st is None:
+        st = {"entity_id": b["entity_id"], "attributes": {}}; STATES.append(st)
+    st["state"] = b["state"]; st["attributes"] = {**st["attributes"], **b.get("attributes", {})}
+    for w, sid in list(SUBS):
+        await w.send_json({"id": sid, "type": "event", "event": {"event_type": "state_changed", "data": {"entity_id": st["entity_id"], "new_state": st}}})
+    return web.json_response({"ok": True, "subscribers": len(SUBS)})
 
 NB = {"groups": [{"id": "g0", "name": "All", "peers_count": 2}], "policies": [{"id": "p0", "name": "Default", "enabled": True,
       "rules": [{"name": "Default", "sources": [{"id": "g0", "name": "All"}], "destinations": [{"id": "g0", "name": "All"}], "bidirectional": True, "protocol": "all"}]}],
@@ -198,6 +238,7 @@ async def main():
     a.router.add_route("*", "/core/api/{p:.*}", core)
     a.router.add_get("/_calls", calls)
     a.router.add_post("/_core_ssl", core_ssl)
+    a.router.add_post("/_state", set_state)
     a.router.add_route("*", "/{p:.*}", sup)
     b = web.Application(); b.router.add_route("*", "/api/{p:.*}", nb); b.router.add_route("*", "/cf/{p:.*}", cf)
     b.router.add_get("/_cf", cf_state); b.router.add_get("/_nb", nb_state)

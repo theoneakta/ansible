@@ -71,9 +71,9 @@ async def main():
         if not nb.exists(): nb.symlink_to(ROOT / "tests/netbird-stub")
         procs.append(spawn([sys.executable, str(ROOT / "addon/remote_support/agent/agent.py")], {
             "RS_DATA": str(T / "agent"), "RS_IFACE": "lo", "RS_SUPERVISOR": "http://127.0.0.1:9001", "SUPERVISOR_TOKEN": "suptoken",
-            "PATH": f"{bindir}:{os.environ['PATH']}", "RS_MOVED_SERVERS": '{"nb.example.com": "nb2.example.com"}', "HOSTNAME": "91864324-remote-support", "RS_HA_HOST": "127.0.0.1", "RS_HA_PORT": "9001", "RS_PHONE_PORT": "9123", "RS_PHONE_TLS_PORT": "9443"}))
+            "PATH": f"{bindir}:{os.environ['PATH']}", "RS_MOVED_SERVERS": '{"nb.example.com": "nb2.example.com"}', "HOSTNAME": "91864324-remote-support", "RS_HA_HOST": "127.0.0.1", "RS_HA_PORT": "9001", "RS_PHONE_PORT": "9123", "RS_PHONE_TLS_PORT": "9443", "RS_HOME_PORT": "9100", "RS_HOME_TLS_PORT": "9444"}))
         agent_env = {"RS_DATA": str(T / "agent"), "RS_IFACE": "lo", "RS_SUPERVISOR": "http://127.0.0.1:9001", "SUPERVISOR_TOKEN": "suptoken",
-            "PATH": f"{bindir}:{os.environ['PATH']}", "RS_MOVED_SERVERS": '{"nb.example.com": "nb2.example.com"}', "HOSTNAME": "91864324-remote-support", "RS_HA_HOST": "127.0.0.1", "RS_HA_PORT": "9001", "RS_PHONE_PORT": "9123", "RS_PHONE_TLS_PORT": "9443"}
+            "PATH": f"{bindir}:{os.environ['PATH']}", "RS_MOVED_SERVERS": '{"nb.example.com": "nb2.example.com"}', "HOSTNAME": "91864324-remote-support", "RS_HA_HOST": "127.0.0.1", "RS_HA_PORT": "9001", "RS_PHONE_PORT": "9123", "RS_PHONE_TLS_PORT": "9443", "RS_HOME_PORT": "9100", "RS_HOME_TLS_PORT": "9444"}
         agent_proc = procs[-1]
         await wait_http(s, "http://127.0.0.1:8099/")
         async with s.get("http://127.0.0.1:8099/") as r: page = await r.text(); cc = r.headers.get("Cache-Control", "")
@@ -279,9 +279,9 @@ async def main():
         async with s.get("http://127.0.0.1:9002/_nb") as r: nbs = await r.json()
         g = {x["name"]: x for x in nbs["groups"]}
         pol = next((x for x in nbs["policies"] if x["name"] == "phones-ha-test-family"), None)
-        check(pol is not None and pol["rules"][0]["ports"] == ["443"] and pol["rules"][0]["sources"] == [g["phones-ha-test-family"]["id"]]
+        check(pol is not None and pol["rules"][0]["ports"] == ["443", "8443"] and pol["rules"][0]["sources"] == [g["phones-ha-test-family"]["id"]]
               and pol["rules"][0]["destinations"] == [g["box-ha-test-family"]["id"]] and [x["id"] for x in g["box-ha-test-family"]["peers"]] == ["peer1"],
-              "NetBird: the owner's phones reach this box only, TCP 443")
+              "NetBird: the owner's phones reach this box only, TCP 443 + 8443")
         import ssl as _ssl
         ctx = _ssl.create_default_context(cafile=str(ca / "ca.pem")); ctx.verify_flags &= ~_ssl.VERIFY_X509_STRICT
         line = ""
@@ -293,6 +293,15 @@ async def main():
             except (OSError, _ssl.SSLError) as e:
                 line = repr(e); await asyncio.sleep(0.3)
         check(line.startswith("HTTP/1.1 200"), f"phone https: certificate valid for the name, relayed to Home Assistant ({line})")
+        hl = ""
+        for _ in range(20):
+            try:
+                rd, wr = await asyncio.open_connection("127.0.0.1", 9444, ssl=ctx, server_hostname="test.home.example.com")
+                wr.write(b"GET /api/people HTTP/1.1\r\nHost: test.home.example.com\r\nConnection: close\r\n\r\n"); await wr.drain()
+                hl = (await rd.readline()).decode().strip(); wr.close(); break
+            except (OSError, _ssl.SSLError) as e:
+                hl = repr(e); await asyncio.sleep(0.3)
+        check(hl.startswith("HTTP/1.1 200"), f"household app over NetBird: https on :8443 with the same certificate ({hl})")
         async def phone_get():
             rd, wr = await asyncio.open_connection("127.0.0.1", 9443, ssl=ctx, server_hostname="test.home.example.com")
             wr.write(b"GET /supervisor/info HTTP/1.1\r\nHost: test.home.example.com\r\nConnection: close\r\n\r\n"); await wr.drain()

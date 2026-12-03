@@ -43,9 +43,9 @@ KEY_DAYS = int(os.environ.get("ENROLL_KEY_DAYS", "7"))
 # Phone access: each box gets <name>.<PHONE_DOMAIN> (Cloudflare A record -> its NetBird address) and a
 # Let's Encrypt certificate for that name. The box makes the key; the portal only signs its request (certbot,
 # DNS-01 on Cloudflare). Phones join with a per-customer setup key into phones-<box>, which may reach only
-# box-<box> on TCP 443.
+# box-<box> on TCP 443 (Home Assistant) and 8443 (the add-on's household app).
 PHONE_DOMAIN = os.environ.get("PHONE_DOMAIN", "").strip().lower().strip(".")
-PHONE_PORT = os.environ.get("PHONE_PORT", "443")
+PHONE_PORTS = [p.strip() for p in os.environ.get("PHONE_PORTS", "443,8443").split(",") if p.strip()]
 PHONE_KEY_DAYS = int(os.environ.get("PHONE_KEY_DAYS", "30"))
 PHONE_RENEW_DAYS = 30
 CF_API = os.environ.get("CF_API_URL", "https://api.cloudflare.com/client/v4").rstrip("/")
@@ -806,7 +806,7 @@ def ids(xs):
 
 
 async def customer_net(c, peer):
-    """box-<box> (the box), phones-<box> (its owner's phones), policy phones -> box on TCP 443 only."""
+    """box-<box> (the box), phones-<box> (its owner's phones), policy phones -> box on PHONE_PORTS only."""
     box_n, ph_n = f"box-{c['peer_name']}", f"phones-{c['peer_name']}"
     groups = {g["name"]: g for g in await NB.req("GET", "/groups")}
     for n in (box_n, ph_n):
@@ -816,7 +816,7 @@ async def customer_net(c, peer):
     if peer and peer["id"] not in ids(box_g.get("peers")):
         await NB.req("PUT", f"/groups/{box_g['id']}", {"name": box_n, "peers": ids(box_g.get("peers")) + [peer["id"]]})
     rule = {"name": ph_n, "description": "owner's phones reach their own box (https)", "enabled": True,
-            "action": "accept", "bidirectional": False, "protocol": "tcp", "ports": [PHONE_PORT],
+            "action": "accept", "bidirectional": False, "protocol": "tcp", "ports": PHONE_PORTS,
             "sources": [groups[ph_n]["id"]], "destinations": [box_g["id"]]}
     want = {"name": ph_n, "description": "Phone access (managed by the portal)", "enabled": True, "rules": [rule]}
     cur = next((x for x in await NB.req("GET", "/policies") if x["name"] == ph_n), None)

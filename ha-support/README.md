@@ -36,8 +36,14 @@ https://github.com/DomovaInc/ha-remote-support.
   chain; the add-on serves HTTPS on 443 and relays to Home Assistant (TLS or plain, it follows Core's
   setting). The portal does all of it by itself within ~10 minutes of the box joining and the owner
   accepting, and renews 30 days before expiry. NetBird: groups `box-<peer>` and `phones-<peer>`, policy
-  `phones-<peer>` TCP 443. Phones join with the **Phone code** (reusable setup key into `phones-<peer>`;
-  setup-key peers are never logged out).
+  `phones-<peer>` TCP 443 + 8443 (`PHONE_PORTS`). Phones join with the **Phone code** (reusable setup
+  key into `phones-<peer>`; setup-key peers are never logged out).
+- **Household** (add-on 0.2.0+, `household.py`): the family's own sign-ins, adults (password) and kids
+  (PIN), with rooms (HA areas), kinds of devices and per-device exceptions; kids never get locks, alarms
+  or cameras. No HA accounts: the add-on calls Core for them, per-domain service allowlist only. App on
+  the LAN at :8100 and over NetBird at `https://<name>:8443` (phone certificate). Managed in the add-on
+  panel (Household); dashboards are stored as views -> sections -> cards, an automatic one per person
+  until the builder exists. Never reachable by support. Tests: `tests/test_household.py`.
 - **Allowlist**: the agent has no generic proxy. It has fixed routes for
   versions, updates, backups (create and list, no download), integration setup
   flows, entity *availability*, masked logs, restart and repairs. The owner's
