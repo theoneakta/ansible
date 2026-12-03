@@ -138,6 +138,7 @@
           NB_API_TOKEN={{ vault_netbird_api_token }}
           NB_MANAGEMENT_URL=https://{{ nb_domain }}
           PROVIDER_NAME={{ hs_provider }}
+          PORTAL_URL=https://{{ hs_domain }}
           PHONE_DOMAIN={{ site_phone_domain | default('') }}
           CF_API_TOKEN={{ cloudflare_dns_token | default(vault_cloudflare_dns_token | default('')) }}
           ACME_EMAIL={{ site_acme_email | default('') }}

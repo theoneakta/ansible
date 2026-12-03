@@ -699,9 +699,15 @@ async function tabHousehold(body, agent) {
     el("div", { class: "bar" }, el("h2", { class: "grow" }, "Household people"),
       el("button", { onclick: again }, "Refresh"), " ", el("button", { class: "primary", onclick: () => personEditor(H, agent, again, null) }, "Add person")),
     H.people.length ? tbl(["Name", "Kind", "Rooms", "Status", "Devices", ""], H.people.map(row))
-      : el("p", { class: "muted" }, "Nobody yet. Add the adults and kids who live there."),
-    el("p", { class: "note" }, "The family signs in to the household app on the box, not to Home Assistant. Kids never get locks, alarms or cameras. "
-      + "Every change shows up on the owner's Household page and as a Home Assistant notification.")));
+      : el("p", { class: "muted" }, "Nobody yet. Add the adults and kids who live there.")),
+    el("div", { class: "card" }, el("h2", {}, "Where the family signs in"),
+      el("p", {}, "Family members don't get a Home Assistant account. They open the household app, a web page served by the box, "
+        + "tap their name and enter their PIN (kids) or password (adults). On a phone, \"Add to Home Screen\" makes it an app."),
+      el("dl", { class: "dl" },
+        el("dt", {}, "At home"), el("dd", {}, H.urls && H.urls.lan ? el("code", {}, H.urls.lan) : el("span", { class: "muted" }, "off (port 8100 cleared in the add-on's Network tab)")),
+        el("dt", {}, "Away (NetBird phones)"), el("dd", {}, H.urls && H.urls.remote ? el("code", {}, H.urls.remote) : el("span", { class: "muted" }, "once phone access is set up"))),
+      el("p", { class: "note" }, "Kids never get locks, alarms or cameras. Every change here shows up on the owner's Household page and as a Home Assistant notification. "
+        + "The owner adds phones in Home Assistant: Remote Support → Your phones → Add a phone.")));
 }
 function easyPin(p) { return new Set(p).size === 1 || "0123456789".includes(p) || "9876543210".includes(p); }
 function makeSecret(kid) {

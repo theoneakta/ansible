@@ -47,7 +47,7 @@ async def main():
             check({a["id"] for a in d["areas"]} == {"emma_room", "kitchen", "entrance"}, "rooms come from Home Assistant's areas")
             check(d["urls"]["lan"] == "http://192.0.2.10:8100" and d["urls"]["remote"] is None, f"app address on the LAN ({d['urls']})")
             check(not any(e["domain"] in ("update", "camera") for e in d["entities"]), "device list holds only household kinds (no updates, no cameras)")
-            st, page, _ = await req("GET", PANEL + "/household", headers={}); check(st == 200 and "Household" in page, "management page served in the panel")
+            st, page, _ = await req("GET", PANEL + "/household", headers={}); check(st == 200 and "Household" in page and "renderBuild" in page, "management page (with the dashboard builder) served in the panel")
 
             st, d, _ = await adm("POST", "/people", {"name": "Emma", "role": "kid", "pin": "1234", "areas": ["emma_room"]}); check(st == 400, "easy PIN refused")
             st, d, _ = await adm("POST", "/people", {"name": "Emma", "role": "kid", "pin": "2580", "areas": ["emma_room"], "domains": ["light", "lock"]}); check(st == 400, "kid can't get locks")
@@ -132,6 +132,20 @@ async def main():
             check(dash["custom"] and dash["views"][0]["title"] == "Mine" and "light.kitchen" not in seen and "light.emma_lamp" in seen,
                   f"custom dashboard: cards she may not use are dropped ({seen})")
             st, d, _ = await adm("POST", "/dashboards", {"name": "Bad", "views": [{"sections": [{"cards": [{"type": "iframe", "url": "x"}]}]}]}); check(st == 400, "unknown card type refused")
+            draft = {"name": "", "views": [{"title": "Fav", "sections": [{"title": "Top", "cards": [
+                {"type": "entity", "entity_id": "light.emma_lamp", "name": "My lamp"}, {"type": "entity", "entity_id": "lock.front_door"}]}]}]}
+            st, d, _ = await adm("POST", "/dashboards/preview", {"uid": emma["id"], "dashboard": draft})
+            pv = [(c["entity_id"], c["name"]) for v in d.get("views", []) for s_ in v["sections"] for c in s_["cards"]]
+            check(st == 200 and pv == [("light.emma_lamp", "My lamp")], f"draft preview: card label used, lock left out for a kid ({pv})")
+            st, dash, _ = await req("GET", APP + "/api/dashboard", cookie=ke)
+            check(dash["views"][0]["title"] == "Mine", "a preview changes nothing she sees")
+            st, d, _ = await adm("POST", "/dashboards/preview", {"uid": "nobody", "dashboard": draft}); check(st == 404, "preview for an unknown person refused")
+            st, d, _ = await adm("POST", f"/dashboards/{did}", {**draft, "name": "Emma v2"})
+            st, dash, _ = await req("GET", APP + "/api/dashboard", cookie=ke)
+            names = [c["name"] for v in dash["views"] for s_ in v["sections"] for c in s_["cards"]]
+            check(st == 200 and dash["name"] == "Emma v2" and names == ["My lamp"], f"edited dashboard and its labels reach her screen ({names})")
+            st, d, _ = await adm("POST", "/dashboards", {"name": "Long", "views": [{"sections": [{"cards": [{"type": "entity", "entity_id": "light.hall", "name": "x" * 99}]}]}]})
+            check(st == 200 and len(d["views"][0]["sections"][0]["cards"][0]["name"]) == 40, "card labels cut at 40 characters")
 
             st, d, _ = await adm("POST", f"/people/{emma['id']}/secret", {"pin": "3691"})
             st, d, _ = await req("GET", APP + "/api/me", cookie=ke); check(st == 401, "new PIN signs her out everywhere")

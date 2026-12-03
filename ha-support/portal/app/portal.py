@@ -46,7 +46,12 @@ KEY_DAYS = int(os.environ.get("ENROLL_KEY_DAYS", "7"))
 # box-<box> on TCP 443 (Home Assistant) and 8443 (the add-on's household app).
 PHONE_DOMAIN = os.environ.get("PHONE_DOMAIN", "").strip().lower().strip(".")
 PHONE_PORTS = [p.strip() for p in os.environ.get("PHONE_PORTS", "443,8443").split(",") if p.strip()]
-PHONE_KEY_DAYS = int(os.environ.get("PHONE_KEY_DAYS", "30"))
+PHONE_KEY_DAYS = int(os.environ.get("PHONE_KEY_DAYS", "7"))  # staff's reusable phone code
+PORTAL_URL = os.environ.get("PORTAL_URL", "").rstrip("/")  # https://<portal name>; boxes call it for phone codes
+JOIN_HOURS = 24          # an owner's one-time phone code and its join page
+JOINS_PER_HOUR = 5       # per box
+IOS_APP = "https://apps.apple.com/app/id6469329339"
+ANDROID_APP = "https://play.google.com/store/apps/details?id=io.netbird.client"
 PHONE_RENEW_DAYS = 30
 CF_API = os.environ.get("CF_API_URL", "https://api.cloudflare.com/client/v4").rstrip("/")
 CF_TOKEN = os.environ.get("CF_API_TOKEN", "")
@@ -131,6 +136,9 @@ def db():
         CREATE TABLE IF NOT EXISTS tickets(
           id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, subject TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'open', created INTEGER, updated INTEGER, created_by TEXT);
+        CREATE TABLE IF NOT EXISTS phone_joins(
+          token_hash TEXT PRIMARY KEY, customer_id INTEGER NOT NULL, key TEXT NOT NULL, key_id TEXT,
+          name TEXT, expires INTEGER NOT NULL, created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS ticket_messages(
           id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL, at INTEGER, user TEXT, staff INTEGER, body TEXT);
         """)
@@ -358,6 +366,8 @@ async def guard(request, handler):
         return await handler(request)
     if request.method not in ("GET", "HEAD", "POST", "DELETE"):
         return web.json_response({"error": "method not allowed"}, status=405)
+    if path.startswith("/api/box/"):  # the box itself, with its own token (no cookies, no browser)
+        return await handler(request)
     if request.method != "GET" and request.headers.get("X-Requested-With") != "portal":
         return web.json_response({"error": "missing X-Requested-With"}, status=403)
     if path in ("/api/login", "/api/logout"):
@@ -786,7 +796,8 @@ async def a_agent(request):
         async with NB.http.request(request.method, url, params=request.query, data=body,
                                    headers={"Authorization": f"Bearer {c['agent_token']}",
                                             "Content-Type": JSON,
-                                            "X-Support-Staff": request["user"]["username"]},
+                                            "X-Support-Staff": request["user"]["username"],
+                                            "X-Portal-URL": portal_url(request)},
                                    timeout=ClientTimeout(total=200)) as r:
             data = await r.read()
             ctype = r.content_type
@@ -938,7 +949,8 @@ async def issue_cert(fqdn, csr_pem):
 async def agent_call(c, peer, method, path, body=None, timeout=60):
     try:
         async with NB.http.request(method, f"http://{peer['ip']}:{AGENT_PORT}/v1/{path}", json=body,
-                                   headers={"Authorization": f"Bearer {c['agent_token']}"},
+                                   headers={"Authorization": f"Bearer {c['agent_token']}",
+                                            **({"X-Portal-URL": PORTAL_URL} if PORTAL_URL else {})},
                                    timeout=ClientTimeout(total=timeout)) as r:
             d = await r.json(content_type=None)
             status = r.status
@@ -1094,6 +1106,130 @@ async def a_phone_code(request):
     audit(request["user"]["username"], "issued a phone code", c["peer_name"], c["id"])
     return web.json_response({"key": k["key"], "management_url": NB_MGMT, "days": PHONE_KEY_DAYS,
                               "url": f"https://{phone_fqdn(c)}" if phone_fqdn(c) else None})
+
+
+# --------------------------------------------------------------- owner's phones (the box asks, no staff)
+# The owner clicks "Add a phone" in Home Assistant; the box calls these with its own agent token.
+# A one-time NetBird code (24 h) joins one phone to this box's phone group only.
+def portal_url(request=None):
+    if PORTAL_URL:
+        return PORTAL_URL
+    if request is not None:
+        proto = request.headers.get("X-Forwarded-Proto") or ("https" if request.secure else "http")
+        return f"{proto}://{request.host}"
+    return ""
+
+
+async def box_customer(request):
+    auth = request.headers.get("Authorization", "")
+    given = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+    peer = request.headers.get("X-Box", "")
+    c = db().execute("SELECT * FROM customers WHERE peer_name=?", (peer,)).fetchone() if peer else None
+    if not c or not given or not hmac.compare_digest(hashlib.sha256(given.encode()).digest(),
+                                                     hashlib.sha256(c["agent_token"].encode()).digest()):
+        await asyncio.sleep(1)
+        raise fail(401, "bad box token")
+    if not (PHONE_DOMAIN and c["phone_name"]):
+        raise fail(409, "phone access is not set up for this box yet")
+    return c
+
+
+def box_phones(peers, c):
+    grp = f"phones-{c['peer_name']}"
+    return [p for p in peers if any(g.get("name") == grp for g in p.get("groups") or [])]
+
+
+async def b_phones(request):
+    c = await box_customer(request)
+    db().execute("DELETE FROM phone_joins WHERE expires<?", (now(),))
+    phones = box_phones(await NB.req("GET", "/peers"), c)
+    pending = []
+    for r in db().execute("SELECT * FROM phone_joins WHERE customer_id=? ORDER BY created DESC", (c["id"],)).fetchall():
+        try:
+            k = await NB.req("GET", f"/setup-keys/{r['key_id']}")
+            used = bool(k.get("used_times")) or k.get("valid") is False
+        except web.HTTPException:
+            used = False
+        if used:  # the phone joined: its join page and stored code go away
+            db().execute("DELETE FROM phone_joins WHERE token_hash=?", (r["token_hash"],))
+        else:
+            pending.append(r)
+    return web.json_response({
+        "phones": [{"id": p["id"], "name": p.get("name"), "os": p.get("os"), "connected": bool(p.get("connected")),
+                    "last_seen": p.get("last_seen"), "signed_in_user": bool(p.get("user_id"))} for p in phones],
+        "pending": [{"name": r["name"], "expires": iso(r["expires"])} for r in pending],
+        "url": f"https://{phone_fqdn(c)}"})
+
+
+PHONE_NAME_RE = re.compile(r"^[\w .'’-]{1,40}$")
+
+
+async def b_phone_add(request):
+    c = await box_customer(request)
+    b = await body_of(request)
+    name = str(b.get("name") or "").strip() or "Phone"
+    if not PHONE_NAME_RE.match(name):
+        raise fail(400, "name: up to 40 letters, digits, spaces")
+    if db().execute("SELECT COUNT(*) FROM audit WHERE customer_id=? AND action='made a one-time phone code' AND at>?",
+                    (c["id"], now() - 3600)).fetchone()[0] >= JOINS_PER_HOUR:  # used codes leave phone_joins
+        raise fail(429, f"at most {JOINS_PER_HOUR} phone codes per hour")
+    peer = match_peer(await NB.peers(), c["peer_name"])
+    ph_gid = await customer_net(c, peer)
+    k = await NB.req("POST", "/setup-keys", {
+        "name": f"{c['peer_name']} phone: {name}"[:60], "type": "one-off", "expires_in": JOIN_HOURS * 3600,
+        "revoked": False, "auto_groups": [ph_gid], "usage_limit": 1, "ephemeral": False})
+    token = secrets.token_urlsafe(24)
+    exp = now() + JOIN_HOURS * 3600
+    db().execute("INSERT INTO phone_joins(token_hash,customer_id,key,key_id,name,expires,created) VALUES(?,?,?,?,?,?,?)",
+                 (hashlib.sha256(token.encode()).hexdigest(), c["id"], k["key"], k.get("id"), name, exp, now()))
+    audit("owner (box)", "made a one-time phone code", f"{c['peer_name']}: {name}", c["id"])
+    return web.json_response({"join_url": f"{portal_url(request)}/join/{token}", "key": k["key"], "management_url": NB_MGMT,
+                              "expires": iso(exp), "hours": JOIN_HOURS, "url": f"https://{phone_fqdn(c)}"})
+
+
+async def b_phone_remove(request):
+    c = await box_customer(request)
+    pid = request.match_info["pid"]
+    p = next((x for x in box_phones(await NB.req("GET", "/peers"), c) if x["id"] == pid), None)
+    if not p:
+        raise fail(404, "no such phone on this box")
+    await NB.req("DELETE", f"/peers/{pid}")
+    audit("owner (box)", "removed a phone", f"{c['peer_name']}: {p.get('name')}", c["id"])
+    return web.json_response({"ok": True, "removed": p.get("name")})
+
+
+def esc(t):
+    return (str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;"))
+
+
+async def join_page(request):
+    """Opened on the phone (QR code from the owner's panel): install NetBird, server, code, then the address."""
+    row = db().execute("SELECT * FROM phone_joins WHERE token_hash=? AND expires>?",
+                       (hashlib.sha256(request.match_info["token"].encode()).hexdigest(), now())).fetchone()
+    hdr = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
+    if not row:
+        body = f"""<h1>This link has expired</h1><p>Phone links work for {JOIN_HOURS} hours. In Home Assistant, open
+          <strong>Remote Support</strong> and click <strong>Add a phone</strong> again.</p>"""
+        return web.Response(text=JOIN_HTML.replace("{{BODY}}", body), content_type="text/html", status=404, headers=hdr)
+    c = db().execute("SELECT * FROM customers WHERE id=?", (row["customer_id"],)).fetchone()
+    url = f"https://{phone_fqdn(c)}"
+    step = lambda n, t, more="": f'<li><span class="n">{n}</span><div><strong>{t}</strong>{more}</div></li>'  # noqa: E731
+    copy = lambda v, label: f'<div class="copy"><code>{esc(v)}</code><button type="button" data-copy="{esc(v)}">{label}</button></div>'  # noqa: E731
+    body = f"""<h1>Add {esc(row['name'])}</h1>
+      <p class="sub">Three minutes, once. Afterwards this phone opens your home from anywhere.</p>
+      <ol>
+      {step(1, "Install the NetBird app", f'<div class="stores"><a class="btn" href="{IOS_APP}">App Store</a><a class="btn" href="{ANDROID_APP}">Google Play</a></div>')}
+      {step(2, "Point it at your provider's server", '<p>Open NetBird. iPhone: tap the menu, then <em>Change server</em>. Android: <em>Change server</em> on the first screen. Paste:</p>' + copy(NB_MGMT, "Copy server"))}
+      {step(3, "Paste your one-time code", '<p>Choose <em>Use setup key</em> (not sign-in) and paste:</p>' + copy(row["key"], "Copy code") + f'<p class="note">Works once, until {esc(iso(row["expires"]))}.</p>')}
+      {step(4, "Connect, then open your home", f'<p>Turn NetBird on, then:</p><div class="stores"><a class="btn primary" href="{esc(url)}">Home Assistant</a><a class="btn" href="{esc(url)}:8443">Household app</a></div><p class="note">Add them to your home screen. NetBird must be on to reach them away from home.</p>')}
+      </ol>"""
+    return web.Response(text=JOIN_HTML.replace("{{BODY}}", body), content_type="text/html", headers=hdr)
+
+
+JOIN_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Add a phone</title><link rel="stylesheet" href="/static/join.css"></head>
+<body><main>{{BODY}}</main><script src="/static/join.js"></script></body></html>"""
 
 
 # --------------------------------------------------------------- NetBird page + audit
@@ -1485,6 +1621,10 @@ def make_app():
     r.add_post("/api/invoices", a_invoice_new)
     r.add_route("*", "/api/invoices/{id:\\d+}", a_invoice)
     r.add_post("/api/customers/{id:\\d+}/invoice-plan", a_invoice_plan)
+    r.add_get("/api/box/phones", b_phones)
+    r.add_post("/api/box/phones", b_phone_add)
+    r.add_post("/api/box/phones/{pid}/remove", b_phone_remove)
+    r.add_get("/join/{token}", join_page)
     r.add_get("/", index)
     r.add_static("/static", STATIC)
     app.on_startup.append(on_startup)

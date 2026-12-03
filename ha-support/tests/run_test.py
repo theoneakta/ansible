@@ -14,7 +14,7 @@ def spawn(args, env):
     return subprocess.Popen(args, env={**os.environ, **env}, stdout=open(T / (Path(args[-1]).stem + ".log"), "w"), stderr=subprocess.STDOUT)
 
 async def wait_http(s, url):
-    for _ in range(150):
+    for _ in range(600):  # a busy test host can take a while
         try:
             async with s.get(url) as r: return r.status
         except Exception: await asyncio.sleep(0.2)
@@ -28,7 +28,8 @@ async def main():
     procs.append(spawn([sys.executable, str(ROOT / "portal/app/portal.py")], {
         "PORTAL_DATA": str(T / "portal"), "NB_API_URL": "http://127.0.0.1:9002/api", "NB_API_TOKEN": "testtoken",
         "NB_MANAGEMENT_URL": "https://nb.example.com", "PROVIDER_NAME": "Example Support", "PORT": "8080",
-        "PHONE_DOMAIN": "home.example.com", "CF_API_URL": "http://127.0.0.1:9002/cf", "CF_API_TOKEN": "cftoken", "CERT_ISSUER": f"testca:{ca}", "PHONE_LOOP_SECONDS": "2"}))
+        "PHONE_DOMAIN": "home.example.com", "CF_API_URL": "http://127.0.0.1:9002/cf", "CF_API_TOKEN": "cftoken", "CERT_ISSUER": f"testca:{ca}", "PHONE_LOOP_SECONDS": "2",
+        "PORTAL_URL": "http://127.0.0.1:8080"}))
     H = {"X-Requested-With": "portal"}
     async with ClientSession() as s:
         await wait_http(s, "http://127.0.0.1:9001/_calls")
@@ -199,7 +200,7 @@ async def main():
         check(st == 400 and "easy" in d.get("error", ""), f"easy PIN refused for support too {st}")
         st, d, _ = await call("GET", hh, cookie=sess["sup1"])
         check(st == 200 and [p["name"] for p in d["people"]] == ["Emma"] and d["areas"] and d["entities"], "support sees people, rooms and device names")
-        check("log" not in d and "urls" not in d and all(set(e) == {"entity_id", "name", "domain", "area"} for e in d["entities"]),
+        check("log" not in d and "urls" in d and all(set(e) == {"entity_id", "name", "domain", "area"} for e in d["entities"]),
               "support gets no activity log and no device states")
         st, d, _ = await call("POST", f"{hh}/people/{kid_id}", {"disabled": True}, cookie=sess["sup1"])
         check(st == 200 and d.get("disabled") and not d.get("active"), "support L1 disables a person")
@@ -344,6 +345,37 @@ async def main():
         async with s.get("http://127.0.0.1:9002/_nb") as r: nbs = await r.json()
         k = nbs["keys"][-1]; check(k["type"] == "reusable" and k["auto_groups"] == [g["phones-ha-test-family"]["id"]] and not k["ephemeral"], "phone code joins the phones group only")
         check(len(nbs["peers"]) == 1, "a phone code does not touch the box")
+        # the owner adds a phone in Home Assistant: one-time code from the portal, QR code, join page, list, remove
+        own = {"X-Remote-User-Display-Name": "Pat Owner"}
+        async with s.post("http://127.0.0.1:8099/api/phones", json={"name": "Pat's Pixel"}, headers=own) as r: st, d = r.status, await r.json()
+        check(st == 200 and d["join_url"].startswith("http://127.0.0.1:8080/join/") and d["key"] and d["management_url"] == "https://nb.example.com"
+              and d["hours"] == 24, f"owner gets a one-time phone code without staff {st} {d.get('error')}")
+        check((d.get("qr") or "").find("<svg") >= 0, "panel gets a QR code of the join link")
+        join, key = d["join_url"], d["key"]
+        async with s.get("http://127.0.0.1:9002/_nb") as r: nbs = await r.json()
+        k = next(x for x in nbs["keys"] if x["key"] == key)
+        check(k["type"] == "one-off" and k["usage_limit"] == 1 and k["expires_in"] == 86400 and k["auto_groups"] == [g["phones-ha-test-family"]["id"]],
+              "owner's code: one phone, 24 hours, phone group only")
+        async with s.get(join) as r: st, page = r.status, await r.text()
+        check(st == 200 and key in page and "https://nb.example.com" in page and "https://test.home.example.com:8443" in page and "id6469329339" in page,
+              "join page on the phone: app links, server, code, addresses")
+        async with s.get(join[:-4] + "xxxx") as r: check(r.status == 404, "wrong join link refused")
+        async with s.post("http://127.0.0.1:9002/api/_join", json={"key": key, "name": "pixel-9"}, headers={"Authorization": "Token testtoken"}) as r: pass
+        async with s.get("http://127.0.0.1:8099/api/phones") as r: d = await r.json()
+        check([p["name"] for p in d["phones"]] == ["pixel-9"] and d["phones"][0]["connected"] and d["pending"] == [], f"owner sees the phone that joined, its code is gone {d}")
+        async with s.get(join) as r: check(r.status == 404, "a used join link stops working")
+        phone_id = d["phones"][0]["id"]
+        async with s.post("http://127.0.0.1:8099/api/phones/peer1/remove", json={}) as r: check(r.status == 404, "the box itself can't be removed as a phone")
+        async with s.get("http://127.0.0.1:8080/api/box/phones", headers={"X-Box": "ha-test-family", "Authorization": "Bearer wrong"}) as r:
+            check(r.status == 401, "portal refuses a wrong box token")
+        async with s.post(f"http://127.0.0.1:8099/api/phones/{phone_id}/remove", json={}, headers=own) as r: st = r.status
+        async with s.get("http://127.0.0.1:8099/api/phones") as r: d = await r.json()
+        check(st == 200 and d["phones"] == [], "owner removes a phone, it is cut off")
+        for i in range(5):
+            async with s.post("http://127.0.0.1:8099/api/phones", json={"name": f"p{i}"}) as r: st = r.status
+        check(st == 429, f"phone codes are limited per hour ({st})")
+        async with s.get("http://127.0.0.1:8099/api/state") as r: ps = await r.json()
+        check(any(e["action"].startswith("made a one-time code for a phone") and e["who"] == "Pat Owner" for e in ps["audit"]), "owner's log lists the phone code")
         async with s.get("http://127.0.0.1:8099/api/state") as r: ps = await r.json()
         check(ps["phone"]["https"] and ps["phone"]["name"] == "test.home.example.com" and ps["phone"]["expires"], f"owner panel shows the phone address and certificate ({ps['phone']})")
         st, d, _ = await call("GET", "/customers", cookie=c); check(next(x for x in d["customers"] if x["id"] == cid)["phone"]["cert_ok"], "customer list shows the phone certificate")

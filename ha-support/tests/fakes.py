@@ -201,12 +201,22 @@ async def nb(request):
     if p == "/setup-keys" and m == "POST":
         b = await request.json(); k = {"id": "k" + str(len(NB["keys"])), "key": "SETUPKEY-" + str(len(NB["keys"])), **b}; NB["keys"].append(k)
         # the box "joins" right away in this fake (enrollment keys only)
-        if b.get("type") == "one-off": NB["peers"] = [{"id": "peer1", "name": "ha-test-family", "dns_label": "ha-test-family.netbird.cloud", "ip": "127.0.0.1", "connected": True,
+        if b.get("type") == "one-off" and "phone" not in b.get("name", ""): NB["peers"] = [{"id": "peer1", "name": "ha-test-family", "dns_label": "ha-test-family.netbird.cloud", "ip": "127.0.0.1", "connected": True,
                         "last_seen": "2026-11-30T10:00:00Z", "os": "Alpine", "version": "0.83.2", "groups": [{"id": "g1", "name": "ha-boxes"}]}]
         return web.json_response(k)
     if p.startswith("/setup-keys/") and m == "DELETE": return web.json_response({})
+    if p.startswith("/setup-keys/") and m == "GET":
+        k = next((x for x in NB["keys"] if x["id"] == p.split("/")[2]), None)
+        return web.json_response(k) if k else web.json_response({"message": "not found"}, status=404)
     if p == "/peers": return web.json_response(NB["peers"])
-    if p.startswith("/peers/") and m == "DELETE": NB["peers"] = []; return web.json_response({})
+    if p.startswith("/peers/") and m == "DELETE":
+        pid = p.split("/")[2]; NB["peers"] = [x for x in NB["peers"] if x["id"] != pid]; return web.json_response({})
+    if p == "/_join" and m == "POST":  # test hook: a phone joins with a setup key
+        b = await request.json(); k = next(x for x in NB["keys"] if x["key"] == b["key"]); k["used_times"] = k.get("used_times", 0) + 1
+        gs = [{"id": g["id"], "name": g["name"]} for g in NB["groups"] if g["id"] in k.get("auto_groups", [])]
+        peer = {"id": "phone" + str(len(NB["peers"])), "name": b.get("name", "pixel"), "ip": "127.0.0.9", "connected": True,
+                "last_seen": "2026-12-03T10:00:00Z", "os": "Android 15", "groups": gs}
+        NB["peers"].append(peer); return web.json_response(peer)
     return web.json_response({"message": "fake: no " + p}, status=404)
 
 CF = {"records": []}
