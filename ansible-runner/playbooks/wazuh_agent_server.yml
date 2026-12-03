@@ -1,0 +1,81 @@
+---
+# Point installed Wazuh agents at the manager, with failover.
+#
+# Each agent gets one <server> block per address in wazuh_agent_servers
+# (default: site_wazuh_manager, then site_wazuh_manager_remote). The agent
+# tries them in order, so a laptop reaches the LAN address at home and the
+# overlay (NetBird) address anywhere else. Hosts without an agent are skipped.
+# Only the <server> blocks inside <client> are rewritten; the rest of
+# ossec.conf is left alone. The agent restarts only when the file changed.
+#
+#   ansible-playbook playbooks/wazuh_agent_server.yml
+#   ansible-playbook playbooks/wazuh_agent_server.yml -e target=192.0.2.10
+#   ansible-playbook playbooks/wazuh_agent_server.yml -e '{"wazuh_agent_servers": ["198.51.100.7"]}'
+
+- name: Wazuh agents - manager addresses
+  hosts: "{{ target | default('linux:hypervisors:remote_linux:vps:windows') }}"
+  gather_facts: false
+  ignore_unreachable: true
+  vars:
+    wazuh_agent_port: 1514
+    wazuh_agent_protocol: tcp
+    wazuh_agent_servers: "{{ [site_wazuh_manager | default(''), site_wazuh_manager_remote | default('')] | select | list }}"
+    wazuh_server_blocks: |-
+      {% for s in wazuh_agent_servers %}
+          <server>
+            <address>{{ s }}</address>
+            <port>{{ wazuh_agent_port }}</port>
+            <protocol>{{ wazuh_agent_protocol }}</protocol>
+          </server>
+      {% endfor %}
+  tasks:
+    - name: Need at least one manager address
+      ansible.builtin.assert:
+        that: wazuh_agent_servers | length > 0
+        fail_msg: "Set site_wazuh_manager (and optionally site_wazuh_manager_remote) in inventory/group_vars/all/site.yml"
+      run_once: true
+
+    # ---------------- Linux ----------------
+    - name: Linux - agent installed?
+      ansible.builtin.stat:
+        path: /var/ossec/etc/ossec.conf
+      register: wazuh_conf
+      when: ansible_connection | default('ssh') not in ['winrm', 'psrp']
+      become: true
+
+    - name: Linux - rewrite the <server> blocks
+      ansible.builtin.replace:
+        path: /var/ossec/etc/ossec.conf
+        regexp: '(?s)(<client>\s*)(?:<server>.*?</server>\s*)+'
+        replace: "\\g<1>{{ wazuh_server_blocks | trim }}\n    "
+      register: wazuh_conf_linux
+      become: true
+      when: (wazuh_conf.stat | default({})).exists | default(false)
+
+    - name: Linux - restart the agent
+      ansible.builtin.service:
+        name: wazuh-agent
+        state: restarted
+      become: true
+      when: wazuh_conf_linux is changed
+
+    # ---------------- Windows ----------------
+    - name: Windows - rewrite the <server> blocks and restart if changed
+      ansible.windows.win_shell: |
+        $ErrorActionPreference = 'Stop'
+        $conf = Join-Path ${env:ProgramFiles(x86)} 'ossec-agent\ossec.conf'
+        if (-not (Test-Path $conf)) { 'absent'; exit 0 }
+        $old = [IO.File]::ReadAllText($conf)
+        $blocks = @'
+        {{ wazuh_server_blocks | trim }}
+        '@
+        $new = [regex]::Replace($old, '(?s)(<client>\s*)(?:<server>.*?</server>\s*)+',
+          { param($m) $m.Groups[1].Value + $blocks.Trim() + "`r`n    " }, 1)
+        if ($new -ceq $old) { 'unchanged'; exit 0 }
+        Copy-Item $conf "$conf.bak" -Force
+        [IO.File]::WriteAllText($conf, $new)
+        Restart-Service WazuhSvc
+        'changed'
+      register: wazuh_win
+      changed_when: wazuh_win.stdout is search('changed') and wazuh_win.stdout is not search('unchanged')
+      when: ansible_connection | default('ssh') in ['winrm', 'psrp']

@@ -10,6 +10,8 @@ site_quality_host: ""         # code_quality.yml: DefectDojo + Trivy server + So
 site_minecraft_host: ""       # minecraft.yml: Paper + Geyser/Floodgate/ViaVersion, e.g. 192.0.2.21
 site_minecraft_public_host: "" # minecraft.yml: public DNS-only name relayed to it (NPM streams), e.g. mc.example.com
 site_netbird_host: ""          # netbird.yml: public DNS-only name of the NetBird server (vps group), e.g. netbird.example.com
+site_wazuh_manager: ""         # wazuh_agent_server.yml: manager address agents try first (LAN), e.g. 192.0.2.10
+site_wazuh_manager_remote: ""  # ... and their fallback off-LAN (overlay/VPN address of the same manager), e.g. 198.51.100.10
 site_npm_vault_host: ""        # web inventory host whose vault holds the Nginx Proxy Manager admin login (vault_win_user/password), e.g. npm.example.com
 site_phone_domain: ""          # ha_support_portal.yml: boxes' phone addresses <name>.<this>, e.g. home.example.com (its Cloudflare zone needs vault_cloudflare_dns_token)
 # site_acme_email: ""           # optional: Let's Encrypt notices for the phone certificates

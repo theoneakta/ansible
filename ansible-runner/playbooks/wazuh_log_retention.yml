@@ -1,0 +1,94 @@
+---
+# Daily cleanup of the Wazuh manager's rotated log files (alerts, archives,
+# firewall, api, wazuh) older than wazuh_log_days. Wazuh never deletes these
+# itself. The indexer's copy is handled separately by the ISM policy
+# wazuh-retention-90d. Only the dated year/month folders are touched - the
+# live *.log files stay.
+#
+# Installs a systemd timer on the host running the manager container
+# (site_wazuh_manager) and runs it once now.
+#
+#   ansible-playbook playbooks/wazuh_log_retention.yml
+#   ansible-playbook playbooks/wazuh_log_retention.yml -e wazuh_log_days=180
+
+- name: Wazuh manager log retention
+  hosts: "{{ target | default('docker_hosts') }}"
+  gather_facts: false
+  become: true
+  vars:
+    wazuh_log_days: 90
+    wazuh_manager_container: single-node-wazuh.manager-1
+  tasks:
+    - name: Only the host running the manager
+      ansible.builtin.meta: end_host
+      when: inventory_hostname != (site_wazuh_manager | default(''))
+
+    - name: Cleanup script
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/wazuh-log-retention
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Managed by ansible-runner wazuh_log_retention.yml
+          set -e
+          docker exec {{ wazuh_manager_container }} sh -c '
+            n=0
+            for d in alerts archives firewall api wazuh; do
+              [ -d /var/ossec/logs/$d ] || continue
+              for y in /var/ossec/logs/$d/[0-9][0-9][0-9][0-9]; do
+                [ -d "$y" ] || continue
+                c=$(find "$y" -type f -mtime +{{ wazuh_log_days }} -print -delete | wc -l)
+                n=$((n + c))
+                find "$y" -mindepth 1 -type d -empty -delete
+              done
+            done
+            echo "wazuh-log-retention: deleted $n files older than {{ wazuh_log_days }} days"
+          '
+
+    - name: Service and timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: wazuh-log-retention.service
+          content: |
+            [Unit]
+            Description=Delete Wazuh manager log files older than {{ wazuh_log_days }} days
+            After=docker.service
+            [Service]
+            Type=oneshot
+            Nice=10
+            IOSchedulingClass=idle
+            ExecStart=/usr/local/sbin/wazuh-log-retention
+        - name: wazuh-log-retention.timer
+          content: |
+            [Unit]
+            Description=Daily Wazuh manager log retention
+            [Timer]
+            OnCalendar=*-*-* 03:30
+            RandomizedDelaySec=15m
+            Persistent=true
+            [Install]
+            WantedBy=timers.target
+      loop_control: {label: "{{ item.name }}"}
+
+    - name: Enable the timer
+      ansible.builtin.systemd:
+        name: wazuh-log-retention.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Run it once now
+      ansible.builtin.command: systemctl start wazuh-log-retention.service
+      changed_when: true
+
+    - name: Result
+      ansible.builtin.command: journalctl -u wazuh-log-retention.service -n 3 --no-pager -o cat
+      register: wlr_log
+      changed_when: false
+
+    - name: Show
+      ansible.builtin.debug:
+        msg: "{{ wlr_log.stdout_lines }}"
