@@ -706,6 +706,8 @@ ADMIN_ONLY_AGENT = re.compile(r"^(addons/[^/]+/uninstall|integrations/remove|lin
 
 def agent_level(method, path):
     """Support level a call on a box needs: 0 view, 1 updates/backups, 2 setup/logs/restart/repairs."""
+    if path == "household" or path.startswith("household/"):  # the family's names: not for Viewers
+        return 2 if method == "DELETE" else 1
     if method == "GET":
         return 2 if path.startswith("logs/") else 0
     if path.startswith(("update/", "updates/refresh", "backups", "core/check", "hello/remind", "resolution/check", "resolution/issue/")):
@@ -743,6 +745,14 @@ def friendly(method, path):
         return "Dismissed a resolved health issue"
     if head == "resolution/check":
         return "Ran the health checks again"
+    if parts[0] == "household" and len(parts) > 2:
+        if method == "DELETE":
+            return "Removed a household person"
+        return {"secret": "Set a household person's PIN or password",
+                "signout": "Signed a household person out everywhere"}.get(parts[3] if len(parts) > 3 else "",
+                                                                         "Changed a household person's access")
+    if head == "household/people":
+        return "Added a household person"
     if head == "hello/remind":
         return "Reminded you to accept the updated agreement"
     if head == "link/server":
@@ -775,7 +785,8 @@ async def a_agent(request):
     try:
         async with NB.http.request(request.method, url, params=request.query, data=body,
                                    headers={"Authorization": f"Bearer {c['agent_token']}",
-                                            "Content-Type": JSON},
+                                            "Content-Type": JSON,
+                                            "X-Support-Staff": request["user"]["username"]},
                                    timeout=ClientTimeout(total=200)) as r:
             data = await r.read()
             ctype = r.content_type

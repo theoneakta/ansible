@@ -130,8 +130,10 @@ async def main():
         # Marketplace (community) items: refused until the owner turns the option on; then the warning is accepted for support
         st, d, _ = await call("POST", f"/customers/{cid}/agent/update/entity/update.hacs_update", {}, cookie=c)
         check(st == 403 and "Marketplace" in d.get("error", ""), f"Marketplace install refused while the option is off {st} {d}")
+        st, d, _ = await call("GET", f"/customers/{cid}/agent/household", cookie=c)
+        check(st == 403 and "household" in d.get("error", ""), f"household management refused while the option is off {st} {d}")
         agent_proc.terminate(); agent_proc.wait(10)
-        opts = json.loads((T / "agent/options.json").read_text()); opts["allow_marketplace"] = True
+        opts = json.loads((T / "agent/options.json").read_text()); opts["allow_marketplace"] = True; opts["allow_household"] = True
         (T / "agent/options.json").write_text(json.dumps(opts))
         # pretend the owner accepted an older agreement: support must stay off until they accept the new one
         stj = json.loads((T / "agent/state.json").read_text()); stj["agreement"]["version"] = "1"; stj.pop("told_version", None)
@@ -187,6 +189,32 @@ async def main():
             await call("POST", "/me/password", {"current": tmp[name], "new": name + "-long-password"}, cookie=ck.value)
         st, d, _ = await call("GET", f"/customers/{cid}/agent/status", cookie=sess["view1"]); check(st == 200, "viewer sees status")
         st, d, _ = await call("POST", f"/customers/{cid}/agent/update/core", {}, cookie=sess["view1"]); check(st == 403, "viewer cannot update")
+        # household people, managed by support (names and settings only)
+        hh = f"/customers/{cid}/agent/household"
+        st, d, _ = await call("GET", hh, cookie=sess["view1"]); check(st == 403, "viewer cannot see household people")
+        st, d, _ = await call("POST", hh + "/people", {"name": "Emma", "role": "kid", "pin": "4821", "areas": ["emma_room"]}, cookie=sess["sup1"])
+        check(st == 200 and d.get("role") == "kid" and d.get("areas") == ["emma_room"] and "secret" not in d, f"support L1 adds a kid {st} {d}")
+        kid_id = d.get("id")
+        st, d, _ = await call("POST", hh + "/people", {"name": "Max", "role": "kid", "pin": "1234"}, cookie=sess["sup1"])
+        check(st == 400 and "easy" in d.get("error", ""), f"easy PIN refused for support too {st}")
+        st, d, _ = await call("GET", hh, cookie=sess["sup1"])
+        check(st == 200 and [p["name"] for p in d["people"]] == ["Emma"] and d["areas"] and d["entities"], "support sees people, rooms and device names")
+        check("log" not in d and "urls" not in d and all(set(e) == {"entity_id", "name", "domain", "area"} for e in d["entities"]),
+              "support gets no activity log and no device states")
+        st, d, _ = await call("POST", f"{hh}/people/{kid_id}", {"disabled": True}, cookie=sess["sup1"])
+        check(st == 200 and d.get("disabled") and not d.get("active"), "support L1 disables a person")
+        st, d, _ = await call("POST", f"{hh}/people/{kid_id}", {"disabled": False, "allow": ["lock.front_door"]}, cookie=sess["sup1"])
+        check(st == 400 and "never" in d.get("error", ""), "support cannot give a kid a lock either")
+        st, d, _ = await call("POST", f"{hh}/people/{kid_id}/secret", {"pin": "5930"}, cookie=sess["sup1"]); check(st == 200, "support sets a new PIN")
+        st, d, _ = await call("GET", f"{hh}/people/{kid_id}/preview", cookie=c); check(st in (404, 405), f"support has no preview ({st})")
+        st, d, _ = await call("DELETE", f"{hh}/people/{kid_id}", cookie=sess["sup1"]); check(st == 403, "support L1 cannot delete a person")
+        st, d, _ = await call("DELETE", f"{hh}/people/{kid_id}", cookie=c); check(st == 200, "admin deletes a person")
+        st, d, _ = await call("GET", hh, cookie=c); check(st == 200 and d["people"] == [], "person gone")
+        hlog = [json.loads(x) for x in (T / "agent/household.log").read_text().splitlines()]
+        check(any(e["who"] == "support (sup1)" and e["action"] == "added kid Emma" for e in hlog)
+              and any(e["who"] == "support (admin)" and e["action"] == "removed Emma" for e in hlog), "owner's household log names the staff member")
+        st, d, _ = await call("GET", "/audit", cookie=c)
+        check(any(a["action"] == "Removed a household person" for a in d) and any(a["action"] == "Added a household person" for a in d), "portal audit lists household changes")
         st, d, _ = await call("POST", f"/customers/{cid}/agent/backups", {}, cookie=sess["sup1"]); check(st == 202, "support L1 takes a backup")
         st, d, _ = await call("POST", f"/customers/{cid}/agent/addons/core_mosquitto/uninstall", {}, cookie=sess["sup1"]); check(st == 403, "support L1 cannot remove apps")
         st, d, _ = await call("GET", f"/customers/{cid}/agent/store/repositories", cookie=sess["sup1"])

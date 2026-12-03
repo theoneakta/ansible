@@ -249,6 +249,7 @@ async function viewBox(main, id) {
   else if (online) {
     tabs.push(["Overview", tabOverview], ["Updates", tabUpdates], ["Integrations", tabIntegrations]);
     if (can(2)) tabs.push(["Add a device", tabSetup], ["Logs", tabLogs]);
+    if (can(1)) tabs.push(["Household", tabHousehold]);
     tabs.push(["Jobs", tabJobs]);
   } else tabs.push(["Box", offline()]);
   tabs.push(["Account", tabAccount]);
@@ -665,6 +666,106 @@ async function tabJobs(body, agent) {
       el("td", { class: j.state === "done" ? "ok" : j.state === "failed" ? "bad" : "warn" }, j.state), el("td", { class: "muted" }, j.error || (j.state === "running" ? [j.step, typeof j.progress === "number" ? `${Math.round(j.progress)}%` : null].filter(Boolean).join(" · ") : j.finished?.slice(11, 16)) || "")))) :
       el("p", { class: "muted" }, "No jobs since the add-on last started.")));
   if (jobs.some((j) => j.state === "running")) setTimeout(() => { if (body.isConnected) tabJobs(body, agent).catch(() => {}); }, 5000);
+}
+
+// ---------------------------------------------------------------- household tab (the family's own sign-ins, add-on 0.3.0+)
+// Names and settings only: the box never sends device states or what anyone did.
+async function tabHousehold(body, agent) {
+  let H;
+  try { H = await agent("GET", "household"); }
+  catch (e) {
+    const m = e.message || "";
+    clear(body).append(el("div", { class: "card" }, el("h2", {}, "Household"), el("p", { class: "muted" },
+      m.includes("(404)") ? "This box's add-on is older than 0.3.0. The owner updates Remote Support in Home Assistant first."
+        : m.includes("(403)") ? `Not available on this box: ${m.replace(/^.*?\(403\):\s*/, "")}.` : m)));
+    return;
+  }
+  const again = () => tabHousehold(body, agent);
+  const areaName = Object.fromEntries(H.areas.map((a) => [a.id, a.name]));
+  const rooms = (p) => p.areas.includes("*") ? "Every room" : p.areas.map((a) => areaName[a] || a).join(", ") || "none";
+  const status = (p) => p.disabled ? pill("cancelled", "off") : !p.active ? pill("paused", "access ended") : p.locked ? pill("open", "locked") : pill("active", "on");
+  const row = (p) => el("tr", {},
+    el("td", {}, el("strong", {}, p.name)), el("td", {}, p.role === "kid" ? "Kid (PIN)" : "Adult (password)"),
+    el("td", {}, rooms(p)), el("td", {}, status(p), p.expires ? el("div", { class: "note" }, `until ${p.expires}`) : null),
+    el("td", { class: "num" }, p.sessions),
+    el("td", {}, el("div", { class: "row-actions" },
+      el("button", { class: "small", onclick: () => personEditor(H, agent, again, p) }, "Edit"),
+      el("button", { class: "small", onclick: () => personSecret(agent, p) }, p.role === "kid" ? "New PIN" : "New password"),
+      el("button", { class: "small", onclick: () => act(() => agent("POST", `household/people/${p.id}/signout`), () => { notice(`${p.name} is signed out everywhere`, "ok"); again(); }) }, "Sign out"),
+      el("button", { class: "small", onclick: () => act(() => agent("POST", `household/people/${p.id}`, { disabled: !p.disabled }), again) }, p.disabled ? "Enable" : "Disable"),
+      can(2) ? el("button", { class: "small danger", onclick: () => modal(`Delete ${p.name}`, el("p", {}, `Delete ${p.name} from this household? They are signed out on every device. This cannot be undone.`),
+        [el("button", { onclick: closeModal }, "Cancel"), el("button", { class: "danger", onclick: () => act(() => agent("DELETE", `household/people/${p.id}`), () => { closeModal(); again(); }) }, "Delete")]) }, "Delete") : null)));
+  clear(body).append(el("div", { class: "card" },
+    el("div", { class: "bar" }, el("h2", { class: "grow" }, "Household people"),
+      el("button", { onclick: again }, "Refresh"), " ", el("button", { class: "primary", onclick: () => personEditor(H, agent, again, null) }, "Add person")),
+    H.people.length ? tbl(["Name", "Kind", "Rooms", "Status", "Devices", ""], H.people.map(row))
+      : el("p", { class: "muted" }, "Nobody yet. Add the adults and kids who live there."),
+    el("p", { class: "note" }, "The family signs in to the household app on the box, not to Home Assistant. Kids never get locks, alarms or cameras. "
+      + "Every change shows up on the owner's Household page and as a Home Assistant notification.")));
+}
+function easyPin(p) { return new Set(p).size === 1 || "0123456789".includes(p) || "9876543210".includes(p); }
+function makeSecret(kid) {
+  const r = new Uint32Array(16); crypto.getRandomValues(r);
+  if (kid) { let p; do { crypto.getRandomValues(r); p = Array.from(r.slice(0, 6), (x) => x % 10).join(""); } while (easyPin(p)); return p; }
+  const abc = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from(r.slice(0, 12), (x) => abc[x % abc.length]).join("");
+}
+function secretInput(kid) {
+  const inp = el("input", { name: "secret", required: true, autocomplete: "off", inputmode: kid ? "numeric" : undefined,
+    pattern: kid ? "\\d{4,6}" : undefined, minlength: kid ? undefined : 8 });
+  return el("div", { class: "bar" }, el("div", { class: "grow" }, inp), el("button", { type: "button", onclick: () => { inp.value = makeSecret(kid); } }, "Generate"));
+}
+function personSecret(agent, p) {
+  const kid = p.role === "kid";
+  modal(kid ? `New PIN for ${p.name}` : `New password for ${p.name}`, form([
+    field(kid ? "PIN (4 to 6 digits)" : "Password (8 characters or more)", secretInput(kid), "Give it to them yourself. They are signed out on every device.")],
+    "Save", async (v) => { await agent("POST", `household/people/${p.id}/secret`, kid ? { pin: v.secret } : { password: v.secret }); closeModal(); notice("Saved. Signed out everywhere.", "ok"); }));
+}
+function personEditor(H, agent, after, p) {
+  const isNew = !p;
+  let role = p ? p.role : "kid";
+  const allow = new Set(p ? p.allow : []), deny = new Set(p ? p.deny : []);
+  let typed = "";
+  const box = el("div");
+  const draw = () => {
+    const kid = role === "kid";
+    const doms = p && p.role === role ? p.domains : (kid ? H.kid_default : H.domains.map((d) => d.id));
+    const every = p ? p.areas.includes("*") : !kid;
+    const roomBoxes = H.areas.map((a) => el("label", { class: "inline" }, el("input", { type: "checkbox", name: "area", value: a.id, checked: !every && p && p.areas.includes(a.id) || undefined }), a.name));
+    const everyBox = el("input", { type: "checkbox", name: "every", checked: every || undefined, onchange: (ev) => roomBoxes.forEach((l) => { l.firstChild.disabled = ev.target.checked; }) });
+    if (every) roomBoxes.forEach((l) => { l.firstChild.disabled = true; });
+    const domBoxes = H.domains.map((d) => { const never = kid && d.kid_never;
+      return el("label", { class: "inline", title: never ? "Never for kids" : undefined }, el("input", { type: "checkbox", name: "dom", value: d.id, disabled: never || undefined, checked: !never && doms.includes(d.id) || undefined }), d.label + (never ? " (never for kids)" : "")); });
+    const exList = el("div", { class: "chips" });
+    const drawEx = () => clear(exList).append([...allow].map((e) => el("span", {}, `Allow ${name(e)} `, el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); allow.delete(e); drawEx(); } }, "×"))),
+      [...deny].map((e) => el("span", {}, `Block ${name(e)} `, el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); deny.delete(e); drawEx(); } }, "×"))));
+    const name = (e) => (H.entities.find((x) => x.entity_id === e) || {}).name || e;
+    drawEx();
+    const pick = el("select", {}, el("option", { value: "" }, "Pick a device…"),
+      H.entities.filter((x) => !(kid && H.domains.find((d) => d.id === x.domain && d.kid_never))).map((x) => el("option", { value: x.entity_id }, `${x.name} (${x.area ? H.areas.find((a) => a.id === x.area)?.name || x.area : "no room"})`)));
+    const addEx = (set, other) => () => { if (!pick.value) return; other.delete(pick.value); set.add(pick.value); pick.value = ""; drawEx(); };
+    clear(box).append(
+      el("div", { class: "row" }, field("Name", el("input", { name: "name", required: true, maxlength: 32, value: p ? p.name : typed })),
+        isNew ? field("Kind", el("select", { name: "role", onchange: (ev) => { typed = box.querySelector("[name=name]").value; role = ev.target.value; draw(); } },
+          el("option", { value: "kid", selected: kid || undefined }, "Kid (PIN)"), el("option", { value: "adult", selected: !kid || undefined }, "Adult (password)"))) : null),
+      isNew ? field(kid ? "PIN (4 to 6 digits)" : "Password (8 characters or more)", secretInput(kid), "Give it to them yourself.") : null,
+      el("div", {}, el("span", { class: "label" }, el("strong", {}, "Rooms")), el("label", { class: "inline" }, everyBox, "Every room"), el("div", { class: "chips" }, roomBoxes)),
+      el("div", {}, el("strong", {}, "Kinds of devices"), el("div", { class: "chips" }, domBoxes)),
+      el("div", {}, el("strong", {}, "Exceptions"), el("div", { class: "note" }, "Allow one device outside their rooms, or block one inside them."),
+        el("div", { class: "bar" }, el("div", { class: "grow" }, pick), el("button", { type: "button", onclick: addEx(allow, deny) }, "Allow"), " ", el("button", { type: "button", onclick: addEx(deny, allow) }, "Block")), exList),
+      el("div", { class: "row" }, field("Access ends", el("input", { type: "date", name: "expires", value: p && p.expires ? p.expires : "" }), "Empty: no end. For a babysitter or a guest."),
+        field("Dashboard", select("dashboard", [["", "Automatic (a section per room)"], ...H.dashboards.map((d) => [d.id, d.name])], p ? p.dashboard : ""))));
+  };
+  draw();
+  const f = form(box, isNew ? "Add" : "Save", async (_v, fe) => {
+    const fd = new FormData(fe);
+    const b = { name: fd.get("name").trim(), areas: fe.querySelector("[name=every]").checked ? ["*"] : fd.getAll("area"),
+      domains: fd.getAll("dom"), allow: [...allow], deny: [...deny], expires: fd.get("expires") || null, dashboard: fd.get("dashboard") || null };
+    if (isNew) { b.role = role; if (role === "kid") b.pin = fd.get("secret"); else b.password = fd.get("secret"); }
+    await agent("POST", isNew ? "household/people" : `household/people/${p.id}`, b);
+    closeModal(); notice(isNew ? `${b.name} added` : "Saved", "ok"); await after();
+  });
+  modal(isNew ? "Add a person" : `Edit ${p.name}`, f, []);
 }
 
 // ---------------------------------------------------------------- account tab (customer, plan, logins, invoices)
