@@ -359,6 +359,14 @@ async def main():
         async with s.get(join) as r: st, page = r.status, await r.text()
         check(st == 200 and key in page and "https://nb.example.com" in page and "https://test.home.example.com:8443" in page and "id6469329339" in page,
               "join page on the phone: app links, server, code, addresses")
+        check("homeassistant://invite#url=https%3A%2F%2Ftest.home.example.com" in page and "id1099568401" in page,
+              "join page opens the Home Assistant app already set up with the address")
+        async with s.get("http://127.0.0.1:8099/api/phones") as r: d = await r.json()
+        check(d["phone_url"] == "https://test.home.example.com" and (d["external_url"] or "").endswith(".home.example.com")
+              and d["external_url"] != d["phone_url"], f"empty External URL filled with the first phone address, later ones don't replace it {d.get('external_url')}")
+        async with s.post("http://127.0.0.1:8099/api/phone/external", json={}, headers=own) as r: st = r.status
+        async with s.get("http://127.0.0.1:8099/api/phones") as r: d = await r.json()
+        check(st == 200 and d["external_url"] == "https://test.home.example.com", "owner sets the External URL to the phone address")
         async with s.get(join[:-4] + "xxxx") as r: check(r.status == 404, "wrong join link refused")
         async with s.post("http://127.0.0.1:9002/api/_join", json={"key": key, "name": "pixel-9"}, headers={"Authorization": "Token testtoken"}) as r: pass
         async with s.get("http://127.0.0.1:8099/api/phones") as r: d = await r.json()

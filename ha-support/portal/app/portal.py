@@ -24,6 +24,7 @@ import secrets
 import sqlite3
 import ssl
 import tempfile
+import urllib.parse
 import time
 from pathlib import Path
 
@@ -52,6 +53,8 @@ JOIN_HOURS = 24          # an owner's one-time phone code and its join page
 JOINS_PER_HOUR = 5       # per box
 IOS_APP = "https://apps.apple.com/app/id6469329339"
 ANDROID_APP = "https://play.google.com/store/apps/details?id=io.netbird.client"
+HA_IOS_APP = "https://apps.apple.com/app/id1099568401"
+HA_ANDROID_APP = "https://play.google.com/store/apps/details?id=io.homeassistant.companion.android"
 PHONE_RENEW_DAYS = 30
 CF_API = os.environ.get("CF_API_URL", "https://api.cloudflare.com/client/v4").rstrip("/")
 CF_TOKEN = os.environ.get("CF_API_TOKEN", "")
@@ -1219,15 +1222,19 @@ async def join_page(request):
         return web.Response(text=JOIN_HTML.replace("{{BODY}}", body), content_type="text/html", status=404, headers=hdr)
     c = db().execute("SELECT * FROM customers WHERE id=?", (row["customer_id"],)).fetchone()
     url = f"https://{phone_fqdn(c)}"
+    # Both Home Assistant apps open this on their "connect to this server" screen with the address filled in.
+    ha_invite = "homeassistant://invite#url=" + urllib.parse.quote(url, safe="")
     step = lambda n, t, more="": f'<li><span class="n">{n}</span><div><strong>{t}</strong>{more}</div></li>'  # noqa: E731
     copy = lambda v, label: f'<div class="copy"><code>{esc(v)}</code><button type="button" data-copy="{esc(v)}">{label}</button></div>'  # noqa: E731
     body = f"""<h1>Add {esc(row['name'])}</h1>
-      <p class="sub">Three minutes, once. Afterwards this phone opens your home from anywhere.</p>
+      <p class="sub">Five minutes, once. Afterwards this phone opens your home from anywhere.</p>
       <ol>
       {step(1, "Install the NetBird app", f'<div class="stores"><a class="btn" href="{IOS_APP}">App Store</a><a class="btn" href="{ANDROID_APP}">Google Play</a></div>')}
       {step(2, "Point it at your provider's server", '<p>Open NetBird. iPhone: tap the menu, then <em>Change server</em>. Android: <em>Change server</em> on the first screen. Paste:</p>' + copy(NB_MGMT, "Copy server"))}
       {step(3, "Paste your one-time code", '<p>Choose <em>Use setup key</em> (not sign-in) and paste:</p>' + copy(row["key"], "Copy code") + f'<p class="note">Works once, until {esc(iso(row["expires"]))}.</p>')}
-      {step(4, "Connect, then open your home", f'<p>Turn NetBird on, then:</p><div class="stores"><a class="btn primary" href="{esc(url)}">Home Assistant</a><a class="btn" href="{esc(url)}:8443">Household app</a></div><p class="note">Add them to your home screen. NetBird must be on to reach them away from home.</p>')}
+      {step(4, "Turn NetBird on", '<p>Tap <em>Connect</em> and allow the VPN when the phone asks. On Android, also turn on <em>Always-on VPN</em> for NetBird (Settings, Network, VPN) and set its battery use to <em>Unrestricted</em>, so it stays connected.</p>')}
+      {step(5, "Open Home Assistant", f'<p>Install the Home Assistant app, then tap <em>Open in the app</em>: it is already set up with your address, you only sign in.</p><div class="stores"><a class="btn" href="{HA_IOS_APP}">App Store</a><a class="btn" href="{HA_ANDROID_APP}">Google Play</a></div><div class="stores"><a class="btn primary" href="{esc(ha_invite)}">Open in the app</a><a class="btn" href="{esc(url)}">Open in the browser</a></div>')}
+      {step(6, "The household app (family members)", f'<p>Family members without a Home Assistant login use the household app instead:</p><div class="stores"><a class="btn" href="{esc(url)}:8443">Household app</a></div><p class="note">Add it to your home screen. NetBird must be on to reach your home away from home.</p>')}
       </ol>"""
     return web.Response(text=JOIN_HTML.replace("{{BODY}}", body), content_type="text/html", headers=hdr)
 

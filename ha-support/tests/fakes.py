@@ -96,6 +96,7 @@ REGISTRY = [
     {"entity_id": "lock.front_door", "area_id": "entrance"},
     {"entity_id": "lock.emma_window", "area_id": "emma_room"},
 ]
+HA_CONFIG = {"external_url": None, "internal_url": None}
 SUBS = []  # (websocket, subscription id) for state_changed
 FLOWS = {"flow0001": {"flow_id": "flow0001", "handler": "shelly", "type": "form", "step_id": "user",
                 "data_schema": [{"name": "host", "type": "string", "required": True}], "errors": {}}}
@@ -154,6 +155,9 @@ async def ws(request):
             elif m["type"] == "config/area_registry/list": res = AREAS
             elif m["type"] == "config/device_registry/list": res = DEVICES
             elif m["type"] == "get_states": res = STATES
+            elif m["type"] == "get_config": res = dict(HA_CONFIG)
+            elif m["type"] == "config/core/update":
+                HA_CONFIG.update({k: v for k, v in m.items() if k in ("external_url", "internal_url")})
             elif m["type"] == "subscribe_events":
                 if m.get("event_type") == "state_changed": SUBS.append((w, m["id"]))
             else:
