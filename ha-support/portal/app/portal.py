@@ -1217,8 +1217,8 @@ async def join_page(request):
                        (hashlib.sha256(request.match_info["token"].encode()).hexdigest(), now())).fetchone()
     hdr = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
     if not row:
-        body = f"""<h1>This link has expired</h1><p>Phone links work for {JOIN_HOURS} hours. In Home Assistant, open
-          <strong>Remote Support</strong> and click <strong>Add a phone</strong> again.</p>"""
+        body = f"""<h1>This link has expired</h1><p>These links work for {JOIN_HOURS} hours. In Home Assistant, open
+          <strong>Remote Support</strong> and click <strong>Add a device</strong> again.</p>"""
         return web.Response(text=JOIN_HTML.replace("{{BODY}}", body), content_type="text/html", status=404, headers=hdr)
     c = db().execute("SELECT * FROM customers WHERE id=?", (row["customer_id"],)).fetchone()
     url = f"https://{phone_fqdn(c)}"
@@ -1226,22 +1226,65 @@ async def join_page(request):
     ha_invite = "homeassistant://invite#url=" + urllib.parse.quote(url, safe="")
     step = lambda n, t, more="": f'<li><span class="n">{n}</span><div><strong>{t}</strong>{more}</div></li>'  # noqa: E731
     copy = lambda v, label: f'<div class="copy"><code>{esc(v)}</code><button type="button" data-copy="{esc(v)}">{label}</button></div>'  # noqa: E731
+    kind = request.query.get("os") or join_kind(request.headers.get("User-Agent", ""))
+    kind = kind if kind in ("phone", "windows", "mac") else "phone"
+    tabs = " · ".join(f'<strong>{t}</strong>' if k == kind else f'<a href="?os={k}">{t}</a>'
+                      for k, t in (("phone", "Phone or tablet"), ("windows", "Windows"), ("mac", "Mac")))
+    expires = f'<p class="note">The code works once, until {esc(iso(row["expires"]))}.</p>'
+    household = step("·", "The household app (family members)", f'<p>Family members without a Home Assistant login use the household app instead:</p><div class="stores"><a class="btn" href="{esc(url)}:8443">Household app</a></div><p class="note">NetBird must be on to reach your home away from home.</p>')
+    manual = ('<details><summary class="note">This computer already uses NetBird for another network</summary><p class="note">The command would move it to your provider. '
+              'Instead, open NetBird\'s menu, add a new profile, and use this server and code:</p>' + copy(NB_MGMT, "Copy server") + copy(row["key"], "Copy code") + '</details>')
+    shell_ok = re.fullmatch(r"[A-Za-z0-9-]{8,80}", row["key"] or "") and re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?/?", NB_MGMT or "")
+    if kind == "phone":
+        steps = [
+            ("Install the NetBird app", f'<div class="stores"><a class="btn" href="{IOS_APP}">App Store</a><a class="btn" href="{ANDROID_APP}">Google Play</a></div>'),
+            ("Point it at your provider's server", '<p>Open NetBird. iPhone: tap the menu, then <em>Change server</em>. Android: <em>Change server</em> on the first screen. Paste:</p>' + copy(NB_MGMT, "Copy server")),
+            ("Paste your one-time code", '<p>Choose <em>Use setup key</em> (not sign-in) and paste:</p>' + copy(row["key"], "Copy code") + expires),
+            ("Turn NetBird on", '<p>Tap <em>Connect</em> and allow the VPN when the phone asks. On Android, also turn on <em>Always-on VPN</em> for NetBird (Settings, Network, VPN) and set its battery use to <em>Unrestricted</em>, so it stays connected.</p>'),
+            ("Open Home Assistant", f'<p>Install the Home Assistant app, then tap <em>Open in the app</em>: it is already set up with your address, you only sign in.</p><div class="stores"><a class="btn" href="{HA_IOS_APP}">App Store</a><a class="btn" href="{HA_ANDROID_APP}">Google Play</a></div><div class="stores"><a class="btn primary" href="{esc(ha_invite)}">Open in the app</a><a class="btn" href="{esc(url)}">Open in the browser</a></div>'),
+        ]
+    elif kind == "windows":
+        cmd = ("$ProgressPreference='SilentlyContinue'; $a=if($env:PROCESSOR_ARCHITECTURE -eq 'ARM64'){'arm64'}else{'x64'}; "
+               "$f=\"$env:TEMP\\netbird-installer.exe\"; Invoke-WebRequest \"https://pkgs.netbird.io/windows/$a\" -OutFile $f; "
+               "Start-Process $f -ArgumentList '/S' -Wait; Start-Sleep 5; "
+               f"& \"$env:ProgramFiles\\NetBird\\netbird.exe\" up --management-url {NB_MGMT} --setup-key {row['key']}")
+        steps = [
+            ("Open PowerShell as administrator", '<p>Right-click the Start button, then <em>Terminal (Admin)</em> or <em>Windows PowerShell (Admin)</em>, and allow it.</p>'),
+            ("Paste this command and press Enter", ('<p>It installs NetBird from netbird.io and connects it to your provider with your one-time code.</p>' + copy(cmd, "Copy command") + expires + manual)
+             if shell_ok else '<p>Install NetBird from <a href="https://pkgs.netbird.io/windows/x64">netbird.io</a>, then in its menu set this server and code:</p>' + copy(NB_MGMT, "Copy server") + copy(row["key"], "Copy code") + expires),
+            ("Check it is connected", '<p>The NetBird icon near the clock turns on. It starts with Windows and stays connected.</p>'),
+            ("Open Home Assistant", f'<p>Open it in your browser and sign in. In Edge or Chrome, use <em>Install as app</em> in the menu to get a desktop icon.</p><div class="stores"><a class="btn primary" href="{esc(url)}">Open Home Assistant</a></div>'),
+        ]
+    else:
+        cmd = ("curl -fsSLo /tmp/netbird.pkg https://pkgs.netbird.io/macos/universal && sudo installer -pkg /tmp/netbird.pkg -target / && sleep 5 && "
+               f"sudo netbird up --management-url {NB_MGMT} --setup-key {row['key']}")
+        steps = [
+            ("Open Terminal", '<p>Press <em>Command + Space</em>, type <em>Terminal</em> and press Return.</p>'),
+            ("Paste this command and press Return", ('<p>It installs NetBird from netbird.io and connects it to your provider with your one-time code. Type your Mac password when asked (nothing shows while you type).</p>' + copy(cmd, "Copy command") + expires + manual)
+             if shell_ok else '<p>Install NetBird from <a href="https://pkgs.netbird.io/macos/universal">netbird.io</a>, then in its menu set this server and code:</p>' + copy(NB_MGMT, "Copy server") + copy(row["key"], "Copy code") + expires),
+            ("Check it is connected", '<p>Open NetBird from Applications; its icon in the menu bar shows <em>Connected</em>. If macOS asks to allow a system extension or VPN, allow it.</p>'),
+            ("Open Home Assistant", f'<p>Install the Home Assistant app for Mac, then click <em>Open in the app</em>: it is already set up with your address, you only sign in.</p><div class="stores"><a class="btn" href="{HA_IOS_APP}">Mac App Store</a></div><div class="stores"><a class="btn primary" href="{esc(ha_invite)}">Open in the app</a><a class="btn" href="{esc(url)}">Open in the browser</a></div>'),
+        ]
+    what = {"phone": "this phone", "windows": "this computer", "mac": "this Mac"}[kind]
     body = f"""<h1>Add {esc(row['name'])}</h1>
-      <p class="sub">Five minutes, once. Afterwards this phone opens your home from anywhere.</p>
-      <ol>
-      {step(1, "Install the NetBird app", f'<div class="stores"><a class="btn" href="{IOS_APP}">App Store</a><a class="btn" href="{ANDROID_APP}">Google Play</a></div>')}
-      {step(2, "Point it at your provider's server", '<p>Open NetBird. iPhone: tap the menu, then <em>Change server</em>. Android: <em>Change server</em> on the first screen. Paste:</p>' + copy(NB_MGMT, "Copy server"))}
-      {step(3, "Paste your one-time code", '<p>Choose <em>Use setup key</em> (not sign-in) and paste:</p>' + copy(row["key"], "Copy code") + f'<p class="note">Works once, until {esc(iso(row["expires"]))}.</p>')}
-      {step(4, "Turn NetBird on", '<p>Tap <em>Connect</em> and allow the VPN when the phone asks. On Android, also turn on <em>Always-on VPN</em> for NetBird (Settings, Network, VPN) and set its battery use to <em>Unrestricted</em>, so it stays connected.</p>')}
-      {step(5, "Open Home Assistant", f'<p>Install the Home Assistant app, then tap <em>Open in the app</em>: it is already set up with your address, you only sign in.</p><div class="stores"><a class="btn" href="{HA_IOS_APP}">App Store</a><a class="btn" href="{HA_ANDROID_APP}">Google Play</a></div><div class="stores"><a class="btn primary" href="{esc(ha_invite)}">Open in the app</a><a class="btn" href="{esc(url)}">Open in the browser</a></div>')}
-      {step(6, "The household app (family members)", f'<p>Family members without a Home Assistant login use the household app instead:</p><div class="stores"><a class="btn" href="{esc(url)}:8443">Household app</a></div><p class="note">Add it to your home screen. NetBird must be on to reach your home away from home.</p>')}
-      </ol>"""
+      <p class="sub">Five minutes, once. Afterwards {what} opens your home from anywhere.</p>
+      <p class="note os">Steps for: {tabs}</p>
+      <ol>{"".join(step(i, t, m) for i, (t, m) in enumerate(steps, 1))}{household}</ol>"""
     return web.Response(text=JOIN_HTML.replace("{{BODY}}", body), content_type="text/html", headers=hdr)
+
+
+def join_kind(ua):
+    """Which steps the join page shows first; iPads that claim to be Macs are switched back by join.js."""
+    if "Windows" in ua and "Phone" not in ua:
+        return "windows"
+    if "Macintosh" in ua:
+        return "mac"
+    return "phone"
 
 
 JOIN_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
-<title>Add a phone</title><link rel="stylesheet" href="/static/join.css"></head>
+<title>Add a device</title><link rel="stylesheet" href="/static/join.css"></head>
 <body><main>{{BODY}}</main><script src="/static/join.js"></script></body></html>"""
 
 

@@ -8,3 +8,7 @@ for (const b of document.querySelectorAll("[data-copy]")) {
     setTimeout(() => { b.textContent = t; b.classList.remove("done"); }, 2500);
   });
 }
+
+// iPads ask for desktop sites and claim to be Macs: show them the phone and tablet steps.
+if (!new URLSearchParams(location.search).has("os") && /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
+    && document.querySelector(".os")) location.replace("?os=phone");
