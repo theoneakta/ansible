@@ -304,7 +304,9 @@ async def main():
         st, d, _ = await call("POST", f"/customers/{cid}/phones", {"name": "test"}, cookie=c)
         check(st == 200 and d["url"] == "https://test.home.example.com" and d["cert_ok"] and not d["error"], f"phone access set up ({d})")
         async with s.get("http://127.0.0.1:9002/_cf") as r: cfs = await r.json()
-        check([(x["name"], x["content"], x["proxied"]) for x in cfs["records"]] == [("test.home.example.com", "127.0.0.1", False)], f"DNS-only A record to the box's NetBird address ({cfs['records']})")
+        check(sorted((x["name"], x["content"], x["proxied"]) for x in cfs["records"]) == [("test-family.home.example.com", "127.0.0.1", False), ("test.home.example.com", "127.0.0.1", False)],
+              f"DNS-only A records to the box's NetBird address, for Home Assistant and the household app ({cfs['records']})")
+        check(d.get("family_url") == "https://test-family.home.example.com", f"certificate covers the household app's own name ({d.get('family_url')})")
         async with s.get("http://127.0.0.1:9002/_nb") as r: nbs = await r.json()
         g = {x["name"]: x for x in nbs["groups"]}
         pol = next((x for x in nbs["policies"] if x["name"] == "phones-ha-test-family"), None)
@@ -331,6 +333,14 @@ async def main():
             except (OSError, _ssl.SSLError) as e:
                 hl = repr(e); await asyncio.sleep(0.3)
         check(hl.startswith("HTTP/1.1 200"), f"household app over NetBird: https on :8443 with the same certificate ({hl})")
+        async def get443(host, path):
+            rd, wr = await asyncio.open_connection("127.0.0.1", 9443, ssl=ctx, server_hostname=host)
+            wr.write(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode()); await wr.drain()
+            out = (await rd.read()).decode("utf-8", "replace"); wr.close(); return out
+        fam = await get443("test-family.home.example.com", "/api/people")
+        ha = await get443("test.home.example.com", "/api/people")
+        check(fam.startswith("HTTP/1.1 200") and "\r\n\r\n[" in fam and "\r\n\r\n[" not in ha,
+              f"port 443: test-family.<domain> is the household app, the box's own name stays Home Assistant ({fam[:60]!r} / {ha[:60]!r})")
         async def phone_get():
             rd, wr = await asyncio.open_connection("127.0.0.1", 9443, ssl=ctx, server_hostname="test.home.example.com")
             wr.write(b"GET /supervisor/info HTTP/1.1\r\nHost: test.home.example.com\r\nConnection: close\r\n\r\n"); await wr.drain()
@@ -357,7 +367,7 @@ async def main():
         check(k["type"] == "one-off" and k["usage_limit"] == 1 and k["expires_in"] == 86400 and k["auto_groups"] == [g["phones-ha-test-family"]["id"]],
               "owner's code: one phone, 24 hours, phone group only")
         async with s.get(join) as r: st, page = r.status, await r.text()
-        check(st == 200 and key in page and "https://nb.example.com" in page and "https://test.home.example.com:8443" in page and "id6469329339" in page,
+        check(st == 200 and key in page and "https://nb.example.com" in page and "https://test-family.home.example.com" in page and "id6469329339" in page,
               "join page on the phone: app links, server, code, addresses")
         check("homeassistant://invite#url=https%3A%2F%2Ftest.home.example.com" in page and "id1099568401" in page,
               "join page opens the Home Assistant app already set up with the address")

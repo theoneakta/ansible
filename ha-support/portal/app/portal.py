@@ -819,11 +819,28 @@ def phone_fqdn(c):
     return f"{c['phone_name']}.{PHONE_DOMAIN}" if c["phone_name"] and PHONE_DOMAIN else None
 
 
+def family_fqdn(c):
+    """The household app's address next to Home Assistant's: same box, same port 443, routed by name."""
+    return f"{c['phone_name']}-family.{PHONE_DOMAIN}" if c["phone_name"] and PHONE_DOMAIN else None
+
+
+def cert_names(c):
+    return (c["phone_cert_name"] or "").split(",")
+
+
+def version_at_least(v, want):
+    try:
+        return tuple(int(x) for x in str(v).split(".")[:3]) >= want
+    except ValueError:
+        return False
+
+
 def phone_row(c):
     fq = phone_fqdn(c)
     return {"enabled": bool(PHONE_DOMAIN), "domain": PHONE_DOMAIN, "name": c["phone_name"],
             "url": f"https://{fq}" if fq else None, "cert_expires": iso(c["phone_cert_expires"]),
-            "cert_ok": bool(c["phone_cert_expires"] and c["phone_cert_name"] == fq and c["phone_cert_expires"] > now()),
+            "cert_ok": bool(c["phone_cert_expires"] and fq in cert_names(c) and c["phone_cert_expires"] > now()),
+            "family_url": f"https://{family_fqdn(c)}" if fq and family_fqdn(c) in cert_names(c) else None,
             "code_issued": bool(c["phone_key_id"]), "error": c["phone_error"]}
 
 
@@ -1000,20 +1017,30 @@ async def phone_sync(cid, force_cert=False, user="portal", peers=None):
                 return
             await customer_net(c, peer)
             PHONE_CHECKED[cid] = now()
+            ffq = family_fqdn(c)
             if peer["ip"] != c["phone_ip"] or force_cert:
                 if await cf_set_a(fq, peer["ip"]):
                     audit(user, "set the phone address", f"{fq} -> NetBird address", cid)
+                if ffq in cert_names(c) and await cf_set_a(ffq, peer["ip"]):
+                    audit(user, "set the phone address", f"{ffq} -> NetBird address", cid)
                 db().execute("UPDATE customers SET phone_ip=? WHERE id=?", (peer["ip"], cid))
-            due = (force_cert or c["phone_cert_name"] != fq or not c["phone_cert_expires"]
+            due = (force_cert or fq not in cert_names(c) or not c["phone_cert_expires"]
                    or c["phone_cert_expires"] - now() < PHONE_RENEW_DAYS * 86400)
+            if not due and ffq not in cert_names(c) and peer.get("connected"):
+                # boxes from 0.4.3 on also serve the household app at <name>-family; older ones can't ask for it
+                due = version_at_least((await agent_call(c, peer, "GET", "hello", timeout=15)).get("agent"), (0, 4, 3))
             if due:
                 if not peer.get("connected"):
                     raise fail(502, "the box is offline; retried automatically")
-                req = await agent_call(c, peer, "POST", "phone/csr", {"name": fq})
+                req = await agent_call(c, peer, "POST", "phone/csr", {"name": fq, "names": [ffq]})
+                names = [n for n in (req.get("names") or [fq]) if n in (fq, ffq)]
+                if ffq in names and await cf_set_a(ffq, peer["ip"]):
+                    audit(user, "set the phone address", f"{ffq} -> NetBird address", cid)
                 chain, expires = await issue_cert(fq, req["csr"])
                 await agent_call(c, peer, "POST", "phone/cert", {"cert": chain})
-                db().execute("UPDATE customers SET phone_cert_name=?, phone_cert_expires=? WHERE id=?", (fq, expires, cid))
-                audit(user, "issued the phone certificate", f"{fq} until {iso(expires)}", cid)
+                db().execute("UPDATE customers SET phone_cert_name=?, phone_cert_expires=? WHERE id=?",
+                             (",".join(names), expires, cid))
+                audit(user, "issued the phone certificate", f"{', '.join(names)} until {iso(expires)}", cid)
             db().execute("UPDATE customers SET phone_error=NULL WHERE id=?", (cid,))
         except web.HTTPException as e:
             msg = json.loads(e.text).get("error", e.text) if e.text.startswith("{") else e.text
@@ -1058,6 +1085,7 @@ async def phone_cleanup(c):
     fq = phone_fqdn(c)
     if fq:
         await cf_delete(fq)
+        await cf_delete(family_fqdn(c))
     try:
         if c["phone_key_id"]:
             await NB.req("DELETE", f"/setup-keys/{c['phone_key_id']}")
@@ -1083,8 +1111,10 @@ async def a_phone_set(request):
         raise fail(400, "name: lower-case letters, digits and -, up to 40 characters")
     if db().execute("SELECT 1 FROM customers WHERE phone_name=? AND id<>?", (name, c["id"])).fetchone():
         raise fail(409, f"{name}.{PHONE_DOMAIN} is used by another box")
+    if name.endswith("-family"):
+        raise fail(400, "names ending in -family are kept for the household app's address")
     if c["phone_name"] and c["phone_name"] != name:
-        await cf_delete(phone_fqdn(c))
+        await phone_cleanup(c)
         db().execute("UPDATE customers SET phone_ip=NULL WHERE id=?", (c["id"],))
     db().execute("UPDATE customers SET phone_name=? WHERE id=?", (name, c["id"]))
     audit(request["user"]["username"], "set phone access name", f"{name}.{PHONE_DOMAIN}", c["id"])
@@ -1223,6 +1253,7 @@ async def join_page(request):
     c = db().execute("SELECT * FROM customers WHERE id=?", (row["customer_id"],)).fetchone()
     url = f"https://{phone_fqdn(c)}"
     # Both Home Assistant apps open this on their "connect to this server" screen with the address filled in.
+    home_url = f"https://{family_fqdn(c)}" if family_fqdn(c) in cert_names(c) else f"{url}:8443"
     ha_invite = "homeassistant://invite#url=" + urllib.parse.quote(url, safe="")
     step = lambda n, t, more="": f'<li><span class="n">{n}</span><div><strong>{t}</strong>{more}</div></li>'  # noqa: E731
     copy = lambda v, label: f'<div class="copy"><code>{esc(v)}</code><button type="button" data-copy="{esc(v)}">{label}</button></div>'  # noqa: E731
@@ -1231,7 +1262,7 @@ async def join_page(request):
     tabs = " · ".join(f'<strong>{t}</strong>' if k == kind else f'<a href="?os={k}">{t}</a>'
                       for k, t in (("phone", "Phone or tablet"), ("windows", "Windows"), ("mac", "Mac")))
     expires = f'<p class="note">The code works once, until {esc(iso(row["expires"]))}.</p>'
-    household = step("·", "The household app (family members)", f'<p>Family members without a Home Assistant login use the household app instead:</p><div class="stores"><a class="btn" href="{esc(url)}:8443">Household app</a></div><p class="note">NetBird must be on to reach your home away from home.</p>')
+    household = step("·", "The household app (family members)", f'<p>Family members without a Home Assistant login use the household app instead:</p><div class="stores"><a class="btn" href="{esc(home_url)}">Household app</a></div><p class="note">NetBird must be on to reach your home away from home.</p>')
     manual = ('<details><summary class="note">This computer already uses NetBird for another network</summary><p class="note">The command would move it to your provider. '
               'Instead, open NetBird\'s menu, add a new profile, and use this server and code:</p>' + copy(NB_MGMT, "Copy server") + copy(row["key"], "Copy code") + '</details>')
     shell_ok = re.fullmatch(r"[A-Za-z0-9-]{8,80}", row["key"] or "") and re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?/?", NB_MGMT or "")
