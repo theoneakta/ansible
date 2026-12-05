@@ -27,6 +27,8 @@ COPY playbooks/packer/windows/plugins.pkr.hcl /tmp/packer-init/plugins.pkr.hcl
 RUN packer init /tmp/packer-init && rm -rf /tmp/packer-init
 
 # Same Ansible stack as the main runner image, plus the small web app's deps.
+# opentelemetry-api 1.46 made get_logger() keyword-only; FastAPI 0.164+ still calls it
+# positionally in its built-in telemetry -> every request 500s (2026-12-04).
 RUN pip install --no-cache-dir \
         ansible-core \
         pywinrm \
@@ -34,6 +36,7 @@ RUN pip install --no-cache-dir \
         requests-credssp \
         passlib \
         fastapi \
+        "opentelemetry-api<1.46" \
         "uvicorn[standard]" \
         pyyaml \
         requests \
