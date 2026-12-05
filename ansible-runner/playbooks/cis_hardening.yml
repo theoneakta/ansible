@@ -351,3 +351,28 @@
       ansible.builtin.include_role:
         name: "{{ cis_role }}"
       tags: always
+
+    # Time sync: the Canadian NTP pool (cis_ntp_pool, override with -e) - same
+    # as cis_hardening_linux.yml. Only where Windows should sync from outside:
+    # standalone (workgroup) machines and the domain's PDC emulator. Other
+    # domain members and DCs keep the domain time hierarchy (NT5DS) - pointing
+    # them elsewhere breaks Kerberos when clocks drift apart.
+    - name: Time sync from {{ cis_ntp_pool | default('ca.pool.ntp.org') }} (workgroup machines and the PDC emulator)
+      ansible.windows.win_shell: |
+        $pool = '{{ cis_ntp_pool | default("ca.pool.ntp.org") }}'
+        $peers = (0..3 | ForEach-Object { "$_.$pool,0x9" }) -join ' '
+        $p = Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters
+        if ($p.NtpServer -eq $peers -and $p.Type -eq 'NTP') { 'unchanged'; exit 0 }
+        $pdc = (Get-CimInstance Win32_ComputerSystem).DomainRole -eq 5
+        Set-Service w32time -StartupType Automatic
+        Start-Service w32time
+        w32tm /config /manualpeerlist:"$peers" /syncfromflags:manual /reliable:$(if ($pdc) {'yes'} else {'no'}) /update | Out-Null
+        Restart-Service w32time
+        w32tm /resync /nowait | Out-Null
+        'changed'
+      register: cis_ntp
+      changed_when: "'changed' in cis_ntp.stdout"
+      when:
+        - not (audit_only | default(false) | bool)
+        - not (ansible_windows_domain_member | default(false) | bool) or ansible_windows_domain_role | default('') == 'Primary domain controller'
+      tags: always

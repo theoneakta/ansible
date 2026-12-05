@@ -116,6 +116,36 @@
     ubtu24cis_rule_6_1_2_1_2: false
     ubtu24cis_rule_6_1_2_1_3: false
 
+    # Time sync (chrony / systemd-timesyncd) uses the Canadian NTP pool
+    # instead of each role's default (pool.ntp.org or time.nist.gov).
+    # One value, mapped to each role's own variable and format; override with
+    # -e cis_ntp_pool=<pool>. The offline bundles (gui/cis_bundle.py) copy
+    # these vars too.
+    cis_ntp_pool: ca.pool.ntp.org
+    cis_ntp_servers: "{{ ['0', '1', '2', '3'] | product([cis_ntp_pool]) | map('join', '.') | list }}"
+    rhel8cis_time_synchronization_servers: "{{ cis_ntp_servers }}"
+    rhel9cis_time_synchronization_servers: "{{ cis_ntp_servers }}"
+    rhel10cis_time_synchronization_servers:
+      - {name: "0.{{ cis_ntp_pool }}", options: minpoll 8}
+      - {name: "1.{{ cis_ntp_pool }}", options: minpoll 8}
+      - {name: "2.{{ cis_ntp_pool }}", options: minpoll 8}
+      - {name: "3.{{ cis_ntp_pool }}", options: minpoll 8}
+    cis_ntp_pool_list: [{name: "{{ cis_ntp_pool }}", options: iburst maxsources 4}]
+    cis_ntp_server_list:
+      - {name: "0.{{ cis_ntp_pool }}", options: iburst}
+      - {name: "1.{{ cis_ntp_pool }}", options: iburst}
+    deb11cis_time_pool: "{{ cis_ntp_pool_list }}"
+    deb11cis_time_servers: "{{ cis_ntp_server_list }}"
+    deb12cis_time_pool: "{{ cis_ntp_pool_list }}"
+    deb12cis_time_servers: "{{ cis_ntp_server_list }}"
+    # DEBIAN13-CIS reads pool_options, not options.
+    deb13cis_time_pool: [{name: "{{ cis_ntp_pool }}", pool_options: iburst maxsources 4}]
+    deb13cis_time_servers: "{{ cis_ntp_server_list }}"
+    ubtu22cis_time_pool: "{{ cis_ntp_pool_list }}"
+    ubtu22cis_time_servers: "{{ cis_ntp_server_list }}"
+    ubtu24cis_time_pool: "{{ cis_ntp_pool_list }}"
+    ubtu24cis_time_servers: "{{ cis_ntp_server_list }}"
+
   pre_tasks:
     # Same login handling as linux_software.yml: the host's own vault login
     # if it has one, else the group default (loaded only then - play-level

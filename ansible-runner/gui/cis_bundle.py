@@ -47,6 +47,8 @@ def _role_meta(role_dir: pathlib.Path) -> dict:
     branch = (get("audit_git_version") or "benchmark_{{ benchmark_version }}").replace("{{ benchmark_version }}", version or "")
     # the role's own download url + arch: krameff/goss, or krameff/syver (its successor, RHEL10-CIS since Oct 2026)
     url = (get("audit_bin_url") or "https://github.com/krameff/goss/releases/download/{{ audit_bin_version.release }}/goss-linux-")
+    # RHEL10-CIS (Dec 2026): audit_bin_url: "{{ audit_bin_release_url }}syver-linux-"
+    url = re.sub(r"\{\{\s*audit_bin_release_url\s*\}\}", lambda _: get("audit_bin_release_url") or "", url)
     url = re.sub(r"\{\{\s*audit_bin_version\.release\s*\}\}", release, url) + "amd64"
     return {"benchmark": get("benchmark"), "benchmark_version": version, "audit_branch": branch,
             "audit_bin_url": url, "audit_bin_release": release,

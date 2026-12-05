@@ -30,6 +30,7 @@ import yaml
 ROLES_DIR = pathlib.Path("/usr/share/ansible/roles")
 HK_REPO = "scipag/HardeningKitty"
 MAX_AGE = 7 * 86400
+NTP_POOL = "ca.pool.ntp.org"   # time sync on Apply - same as the playbooks' cis_ntp_pool
 
 # key -> (HardeningKitty list base name, role, {level: (role level tags, extra name filter)})
 PROFILES = {
@@ -60,7 +61,10 @@ SAFETY = re.compile(
     r"|^(OpenSSH SSH Server|Remote Desktop Configuration|Remote Desktop Services|Windows Remote Management)\b"
     r"|Allow users to connect remotely by using Remote Desktop Services"
     r"|^WinRM (Client|Service):|Allow Remote Shell Access"
-    r"|Apply UAC restrictions to local accounts on network logon|Apply local firewall rules \(Public", re.I)
+    r"|Apply UAC restrictions to local accounts on network logon|Apply local firewall rules \(Public"
+    # FilterAdministratorToken=1 gives the built-in Administrator a filtered token over the network:
+    # WinRM then refuses it (401) - confirmed live, Server 2025 standalone, 2026-12-04.
+    r"|Admin Approval Mode for the Built-in Administrator account", re.I)
 # Also left out of Windows 11 "1-personal" - what broke a Dell XPS laptop, confirmed live:
 # Microsoft-account sign-in, OneDrive/Outlook, account visibility; plus the other controls the
 # playbook turns off for Windows 11 (LAN Manager level, OneDrive, consumer Microsoft accounts).
@@ -163,6 +167,9 @@ Write-Host "This bundle: __LABEL__ (CIS via HardeningKitty).  This machine: $os"
 $out = Join-Path 'reports' ("{0}-{1}-{2}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $Mode.ToLower(), $Level)
 New-Item -ItemType Directory -Force $out | Out-Null
 $lists = @{ machine = ".\lists\$Level-machine.csv"; user = ".\lists\$Level-user.csv" }
+# Windows Server has no System Restore - HailMary then refuses to run unless told to skip the
+# restore point. The backup CSV Apply writes first is the undo there; Windows 11 keeps its restore point.
+$srp = @{ SkipRestorePoint = ((Get-CimInstance Win32_OperatingSystem).ProductType -ne 1) }
 
 switch ($Mode) {
   'Audit' {
@@ -178,13 +185,25 @@ switch ($Mode) {
     }
     foreach ($k in 'machine', 'user') {
       Invoke-HardeningKitty -Mode Config -Backup -BackupFile "$out\backup-$k.csv" -FileFindingList $lists[$k] -SkipRestorePoint
-      Invoke-HardeningKitty -Mode HailMary -FileFindingList $lists[$k] -AllowCustomList -Log -LogFile "$out\apply-$k.log" -Report -ReportFile "$out\apply-$k.csv"
+      Invoke-HardeningKitty -Mode HailMary -FileFindingList $lists[$k] -AllowCustomList @srp -Log -LogFile "$out\apply-$k.log" -Report -ReportFile "$out\apply-$k.csv"
     }
+    # Time sync from the Canadian NTP pool - only on a workgroup machine or the domain's PDC emulator;
+    # other domain members and DCs keep the domain time hierarchy (Kerberos needs it).
+    $cs = Get-CimInstance Win32_ComputerSystem
+    if (-not $cs.PartOfDomain -or $cs.DomainRole -eq 5) {
+      $peers = (0..3 | ForEach-Object { "$_.__NTP__,0x9" }) -join ' '
+      Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters | Select-Object NtpServer, Type |
+        Export-Csv "$out\ntp-before.csv" -NoTypeInformation
+      Set-Service w32time -StartupType Automatic; Start-Service w32time
+      w32tm /config /manualpeerlist:"$peers" /syncfromflags:manual /reliable:$(if ($cs.DomainRole -eq 5) {'yes'} else {'no'}) /update | Out-Null
+      Restart-Service w32time; w32tm /resync /nowait | Out-Null
+      Write-Host "Time sync set to __NTP__ (previous settings: $out\ntp-before.csv)"
+    } else { Write-Host 'Domain member: time sync left on the domain hierarchy (not __NTP__).' }
     Write-Host "`nDone. Reboot, then run -Mode Audit to see the new score. Backups: $out\backup-*.csv"
   }
   'Restore' {
     if (-not $Backup -or -not (Test-Path $Backup)) { throw 'Give the backup file: -Backup .\reports\<run>\backup-machine.csv (and again for backup-user.csv)' }
-    Invoke-HardeningKitty -Mode HailMary -FileFindingList $Backup -AllowCustomList -Log -LogFile "$out\restore.log" -Report -ReportFile "$out\restore.csv"
+    Invoke-HardeningKitty -Mode HailMary -FileFindingList $Backup -AllowCustomList @srp -Log -LogFile "$out\restore.log" -Report -ReportFile "$out\restore.csv"
   }
 }
 Write-Host "Results in $out"
@@ -205,6 +224,8 @@ Levels in this bundle:
 {levels}
 
 "user" lists apply to the account that runs the script; run Audit/Apply as each user if needed.
+Apply also sets time sync to {ntp} (workgroup machines and the PDC emulator only;
+domain members keep the domain time hierarchy).
 Left out of every level (same as the ansible-runner GUI): remote-management controls - WinRM,
 Remote Desktop, network logon/deny rights, UAC remote restrictions, account lockout - and
 "apply local firewall rules (Public)". {personal_note}
@@ -261,13 +282,13 @@ def build(key: str, label: str, out_dir: pathlib.Path) -> pathlib.Path:
         lv_txt = "\n".join(f"  {lvl:<11} machine {next(n for l, p, n, _ in summary if l == lvl and p == 'machine')} settings, "
                            f"user {next(n for l, p, n, _ in summary if l == lvl and p == 'user')}" for lvl in levels)
         (root / "run-cis.ps1").write_text(
-            RUN_PS1.replace("__LABEL__", label).replace("__DEFAULT__", default)
+            RUN_PS1.replace("__NTP__", NTP_POOL).replace("__LABEL__", label).replace("__DEFAULT__", default)
             .replace("__LEVELSET__", ", ".join(f"'{l}'" for l in levels)).replace("__LEVELS__", ", ".join(levels)),
             encoding="utf-8-sig")
         note = ("Also left out of 1-personal: Microsoft-account sign-in blocks, OneDrive, account-visibility and "
                 "LAN Manager level settings - what broke the XPS (sign-in, OneDrive/Outlook).") if key == "windows11" else ""
         (root / "README.txt").write_text(README.format(label=label, built=time.strftime("%Y-%m-%d"), sha=sha[:12], repo=HK_REPO,
-                                                       hklist=hk_list, default=default, levels=lv_txt, personal_note=note),
+                                                       hklist=hk_list, default=default, levels=lv_txt, personal_note=note, ntp=NTP_POOL),
                                          encoding="utf-8")
         tmp_out = out.with_suffix(".part")
         with zipfile.ZipFile(tmp_out, "w", zipfile.ZIP_DEFLATED) as zo:
