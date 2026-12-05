@@ -191,7 +191,7 @@ switch ($Mode) {
     # other domain members and DCs keep the domain time hierarchy (Kerberos needs it).
     $cs = Get-CimInstance Win32_ComputerSystem
     if (-not $cs.PartOfDomain -or $cs.DomainRole -eq 5) {
-      $peers = (0..3 | ForEach-Object { "$_.__NTP__,0x9" }) -join ' '
+      $peers = (0..3 | ForEach-Object { "$_.__NTP__,0x8" }) -join ' '
       Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters | Select-Object NtpServer, Type |
         Export-Csv "$out\ntp-before.csv" -NoTypeInformation
       Set-Service w32time -StartupType Automatic; Start-Service w32time

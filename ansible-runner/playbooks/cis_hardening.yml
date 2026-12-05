@@ -357,10 +357,12 @@
     # standalone (workgroup) machines and the domain's PDC emulator. Other
     # domain members and DCs keep the domain time hierarchy (NT5DS) - pointing
     # them elsewhere breaks Kerberos when clocks drift apart.
+    # 0x8 = client mode with Windows' normal adaptive polling; 0x9 would use
+    # SpecialPollInterval instead - 604800 s (once a week) on a workgroup machine.
     - name: Time sync from {{ cis_ntp_pool | default('ca.pool.ntp.org') }} (workgroup machines and the PDC emulator)
       ansible.windows.win_shell: |
         $pool = '{{ cis_ntp_pool | default("ca.pool.ntp.org") }}'
-        $peers = (0..3 | ForEach-Object { "$_.$pool,0x9" }) -join ' '
+        $peers = (0..3 | ForEach-Object { "$_.$pool,0x8" }) -join ' '
         $p = Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters
         if ($p.NtpServer -eq $peers -and $p.Type -eq 'NTP') { 'unchanged'; exit 0 }
         $pdc = (Get-CimInstance Win32_ComputerSystem).DomainRole -eq 5
