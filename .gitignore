@@ -31,3 +31,7 @@ ansible-runner/inventory/**/*.bak*
 **/.env.*
 *.vault_pass*
 **/.vault_pass*
+
+# Home Assistant dashboard site files: device lists with family names - never commit
+ha-support/dashboards/sites/
+ha-support/dashboards/out/

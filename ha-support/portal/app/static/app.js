@@ -250,6 +250,7 @@ async function viewBox(main, id) {
     tabs.push(["Overview", tabOverview], ["Updates", tabUpdates], ["Integrations", tabIntegrations]);
     if (can(2)) tabs.push(["Add a device", tabSetup], ["Logs", tabLogs]);
     if (can(1)) tabs.push(["Household", tabHousehold]);
+    if (can(1)) tabs.push(["Dashboards", tabDashboards]);
     tabs.push(["Jobs", tabJobs]);
   } else tabs.push(["Box", offline()]);
   tabs.push(["Account", tabAccount]);
@@ -666,6 +667,29 @@ async function tabJobs(body, agent) {
       el("td", { class: j.state === "done" ? "ok" : j.state === "failed" ? "bad" : "warn" }, j.state), el("td", { class: "muted" }, j.error || (j.state === "running" ? [j.step, typeof j.progress === "number" ? `${Math.round(j.progress)}%` : null].filter(Boolean).join(" · ") : j.finished?.slice(11, 16)) || "")))) :
       el("p", { class: "muted" }, "No jobs since the add-on last started.")));
   if (jobs.some((j) => j.state === "running")) setTimeout(() => { if (body.isConnected) tabJobs(body, agent).catch(() => {}); }, 5000);
+}
+
+// ---------------------------------------------------------------- dashboards tab (add-on 0.5.0+): the same editor as the owner's panel
+// Names, types and rooms only: the box never sends states or readings.
+async function tabDashboards(body, agent) {
+  const box = el("div");
+  clear(body).append(el("div", { class: "card" }, el("h2", {}, "Family dashboards"),
+    el("p", { class: "muted" }, "Simple Home Assistant dashboards in English and French: a home page, a page per kind of device and one per floor. "
+      + "The owner edits the same list on the box's Dashboards page. Publishing changes only dashboards Remote Support made, and the owner gets a notification.")), box);
+  const wrap = (fn) => async (...a) => {
+    try { return await fn(...a); }
+    catch (e) {
+      const m = e.message || "";
+      throw new Error(m.includes("(404)") ? "This box's add-on is older than 0.5.0. The owner updates Remote Support in Home Assistant first."
+        : m.includes("(403)") ? `Not available on this box: ${m.replace(/^.*?\(403\):\s*/, "")}.` : m);
+    }
+  };
+  window.DashEditor.mount(box, {
+    get: wrap(() => agent("GET", "dashboards")),
+    save: wrap((spec) => agent("POST", "dashboards", { spec })),
+    preview: wrap((spec) => agent("POST", "dashboards/preview", { spec })),
+    publish: wrap((spec) => agent("POST", "dashboards/publish", { spec })),
+  });
 }
 
 // ---------------------------------------------------------------- household tab (the family's own sign-ins, add-on 0.3.0+)

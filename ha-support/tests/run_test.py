@@ -133,8 +133,10 @@ async def main():
         check(st == 403 and "Marketplace" in d.get("error", ""), f"Marketplace install refused while the option is off {st} {d}")
         st, d, _ = await call("GET", f"/customers/{cid}/agent/household", cookie=c)
         check(st == 403 and "household" in d.get("error", ""), f"household management refused while the option is off {st} {d}")
+        st, d, _ = await call("GET", f"/customers/{cid}/agent/dashboards", cookie=c)
+        check(st == 403 and "dashboards" in d.get("error", ""), f"dashboard setup refused while the option is off {st} {d}")
         agent_proc.terminate(); agent_proc.wait(10)
-        opts = json.loads((T / "agent/options.json").read_text()); opts["allow_marketplace"] = True; opts["allow_household"] = True
+        opts = json.loads((T / "agent/options.json").read_text()); opts["allow_marketplace"] = True; opts["allow_household"] = True; opts["allow_dashboards"] = True
         (T / "agent/options.json").write_text(json.dumps(opts))
         # pretend the owner accepted an older agreement: support must stay off until they accept the new one
         stj = json.loads((T / "agent/state.json").read_text()); stj["agreement"]["version"] = "1"; stj.pop("told_version", None)
@@ -216,6 +218,20 @@ async def main():
               and any(e["who"] == "support (admin)" and e["action"] == "removed Emma" for e in hlog), "owner's household log names the staff member")
         st, d, _ = await call("GET", "/audit", cookie=c)
         check(any(a["action"] == "Removed a household person" for a in d) and any(a["action"] == "Added a household person" for a in d), "portal audit lists household changes")
+        # family dashboards, set up by support (names, types and rooms only)
+        db_ = f"/customers/{cid}/agent/dashboards"
+        st, d, _ = await call("GET", db_, cookie=sess["view1"]); check(st == 403, "viewer cannot open the dashboards editor")
+        st, d, _ = await call("GET", db_, cookie=sess["sup1"])
+        check(st == 200 and d["suggestion"]["floors"] and "21.4" not in json.dumps(d), f"support L1 sees the suggestion, no readings ({st})")
+        spec = d["suggestion"]
+        st, d, _ = await call("POST", db_, {"spec": spec}, cookie=sess["sup1"]); check(st == 200 and d["spec"]["languages"] == ["en", "fr"], f"support saves the dashboards {st}")
+        st, d, _ = await call("POST", f"{db_}/publish", {"spec": spec}, cookie=sess["sup1"]); check(st == 200 and d["paths"] == ["home-en", "home-fr"], f"support publishes {st} {d}")
+        st, d, _ = await call("POST", f"{db_}/publish", {"spec": {**spec, "url_path": {"en": "family-board", "fr": "home-fr"}}}, cookie=sess["sup1"])
+        check(st == 409, f"support cannot overwrite the owner's own dashboard ({st})")
+        async with s.get("http://127.0.0.1:8099/api/state") as r: ps = await r.json()
+        check(any(e["action"].startswith("published the dashboards") and "sup1" in e.get("who", json.dumps(e)) for e in ps["audit"]), "owner's log names the staff member who published")
+        st, d, _ = await call("GET", "/audit", cookie=c)
+        check(any(a["action"] == "Published the family dashboards" for a in d) and any(a["action"] == "Saved the family dashboards" for a in d), "portal audit lists dashboard changes")
         st, d, _ = await call("POST", f"/customers/{cid}/agent/backups", {}, cookie=sess["sup1"]); check(st == 202, "support L1 takes a backup")
         st, d, _ = await call("POST", f"/customers/{cid}/agent/addons/core_mosquitto/uninstall", {}, cookie=sess["sup1"]); check(st == 403, "support L1 cannot remove apps")
         st, d, _ = await call("GET", f"/customers/{cid}/agent/store/repositories", cookie=sess["sup1"])

@@ -722,6 +722,8 @@ def agent_level(method, path):
     """Support level a call on a box needs: 0 view, 1 updates/backups, 2 setup/logs/restart/repairs."""
     if path == "household" or path.startswith("household/"):  # the family's names: not for Viewers
         return 2 if method == "DELETE" else 1
+    if path == "dashboards" or path.startswith("dashboards/"):  # names, types and rooms: not for Viewers
+        return 1
     if method == "GET":
         return 2 if path.startswith("logs/") else 0
     if path.startswith(("update/", "updates/refresh", "backups", "core/check", "hello/remind", "resolution/check", "resolution/issue/")):
@@ -767,6 +769,12 @@ def friendly(method, path):
                                                                          "Changed a household person's access")
     if head == "household/people":
         return "Added a household person"
+    if path.split("?")[0] == "dashboards":
+        return "Saved the family dashboards"
+    if head == "dashboards/publish":
+        return "Published the family dashboards"
+    if head == "dashboards/preview":
+        return "Previewed the family dashboards"
     if head == "hello/remind":
         return "Reminded you to accept the updated agreement"
     if head == "link/server":
@@ -1631,7 +1639,7 @@ async def a_invoice(request):
 # --------------------------------------------------------------- app
 def asset_version():
     h = hashlib.sha256()
-    for f in ("app.js", "style.css"):
+    for f in ("app.js", "style.css", "dash-editor.js"):
         h.update((STATIC / f).read_bytes())
     return h.hexdigest()[:12]
 

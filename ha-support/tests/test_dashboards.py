@@ -1,0 +1,117 @@
+"""Family dashboards end to end: the owner's panel against the fake Core. Run like run_test.py."""
+import asyncio, json, os, stat, subprocess, sys
+from pathlib import Path
+from aiohttp import ClientSession
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "addon/remote_support/agent"))
+import dashgen  # noqa: E402
+T = Path("/tmp/hd-test"); (T / "agent").mkdir(parents=True, exist_ok=True)
+FAILS = []
+def check(cond, what):
+    print(("PASS " if cond else "FAIL ") + what)
+    if not cond: FAILS.append(what)
+
+PANEL, FAKE = "http://127.0.0.1:8099", "http://127.0.0.1:9001"
+
+async def main():
+    for f in ("dashboards.json", "household.json", "state.json"):
+        (T / "agent" / f).unlink(missing_ok=True)
+    (T / "agent/options.json").write_text(json.dumps({"enrollment_code": "", "household": True, "phone_access": False,
+        "allow_dashboards": True, "installable_addons": [], "blocked_integrations": []}))
+    bindir = T / "bin"; bindir.mkdir(exist_ok=True)
+    if not (bindir / "netbird").exists(): (bindir / "netbird").symlink_to(ROOT / "tests/netbird-stub")
+    log = lambda n: open(T / n, "w")
+    procs = [subprocess.Popen([sys.executable, str(ROOT / "tests/fakes.py")], stdout=log("fakes.log"), stderr=subprocess.STDOUT)]
+    await asyncio.sleep(0.8)
+    procs.append(subprocess.Popen([sys.executable, str(ROOT / "addon/remote_support/agent/agent.py")], stdout=log("agent.log"), stderr=subprocess.STDOUT,
+        env={**os.environ, "RS_DATA": str(T / "agent"), "RS_IFACE": "lo", "RS_SUPERVISOR": FAKE, "SUPERVISOR_TOKEN": "suptoken",
+             "PATH": f"{bindir}:{os.environ['PATH']}", "HOSTNAME": "91864324-remote-support", "RS_HOME_PORT": "9100", "RS_HOME_TLS_PORT": "9444"}))
+    try:
+        async with ClientSession() as s:
+            async def req(m, path, body=None, base=PANEL, raw=False):
+                async with s.request(m, base + path, json=body, headers={"X-Remote-User-Display-Name": "Pat Owner"}) as r:
+                    if raw: return r.status, await r.text()
+                    return r.status, (await r.json() if "json" in r.headers.get("Content-Type", "") else await r.text())
+            for _ in range(100):
+                try:
+                    st, d = await req("GET", "/api/dashboards")
+                    if st == 200 and d["inventory"]["entities"]: break
+                except Exception: pass
+                await asyncio.sleep(0.2)
+            check(st == 200, f"owner opens the dashboards editor ({st})")
+            ents = {e["entity_id"]: e for e in d["inventory"]["entities"]}
+            check("switch.kitchen_config" not in ents and not any(e.startswith("update.") for e in ents), "inventory skips settings entities and updates")
+            check(all("state" not in e for e in ents.values()) and "21.4" not in json.dumps(d), "inventory carries no states or readings")
+            sug = d["suggestion"]
+            check([f["en"] for f in sug["floors"]] == ["Main floor", "Second floor", "Entrance", "Elsewhere"],
+                  f"suggestion: Home Assistant floors by level, a room without a floor, then the rest ({[f['en'] for f in sug['floors']]})")
+            check([f["fr"] for f in sug["floors"]][:2] == ["Rez-de-chaussée", "2e étage"], f"suggested French floor names ({[f['fr'] for f in sug['floors']]})")
+            up = next(f for f in sug["floors"] if f["en"] == "Second floor")
+            check({i["entity"]: i["kind"] for i in up["items"]} == {"light.emma_lamp": "light", "media_player.emma_speaker": "media",
+                  "switch.emma_pc_plug": "light", "lock.emma_window": "lock"}, f"devices placed by their room's floor, typed ({up['items']})")
+            check(d["spec"] is None and d["published"] is None, "nothing saved or published yet")
+
+            st, page = await req("GET", "/dashboards", raw=True); check(st == 200 and "dash-editor.js" in page, "owner page served in the panel")
+            st, js = await req("GET", "/dash-editor.js", raw=True)
+            check(st == 200 and js == (ROOT / "portal/app/static/dash-editor.js").read_text(), "panel and portal use the same editor file")
+            st, ps = await req("GET", "/api/state"); check("dashboards" in ps["permissions"], "support panel lists the dashboards permission")
+
+            bad = lambda **kw: {**sug, **kw}
+            for what, spec in (("no language", bad(languages=[])), ("bad address", bad(url_path={"en": "Home", "fr": "home-fr"})),
+                               ("same address twice", bad(url_path={"en": "home-x", "fr": "home-x"})),
+                               ("floor id that is a page name", bad(floors=[{**sug["floors"][0], "id": "lights"}])),
+                               ("label too long", bad(floors=[{**sug["floors"][0], "items": [{"entity": "light.kitchen", "kind": "light", "en": "x" * 61}]}])),
+                               ("icon not mdi", bad(floors=[{**sug["floors"][0], "items": [{"entity": "light.kitchen", "kind": "light", "en": "K", "icon": "fa:x"}]}])),
+                               ("unknown type", bad(floors=[{**sug["floors"][0], "items": [{"entity": "light.kitchen", "kind": "rocket", "en": "K"}]}]))):
+                st, r = await req("POST", "/api/dashboards", {"spec": spec}); check(st == 400, f"refused: {what} ({st} {r})")
+
+            spec = json.loads(json.dumps(sug))
+            spec["floors"][0]["items"].append({"entity": "light.not_here", "kind": "light", "en": "Ghost"})
+            spec["floors"][0]["items"][0]["fr"] = "Cuisine"
+            st, r = await req("POST", "/api/dashboards", {"spec": spec})
+            check(st == 200 and r["dropped"] == ["light.not_here"] and r["spec"]["floors"][0]["items"][0]["fr"] == "Cuisine", f"saved; unknown device left out ({r.get('dropped')})")
+            check(stat.S_IMODE((T / "agent/dashboards.json").stat().st_mode) == 0o600, "store is private (600)")
+            st, r = await req("POST", "/api/dashboards/preview", {"spec": spec})
+            check(st == 200 and set(r["outline"]) == {"en", "fr"} and len(r["outline"]["fr"]["pages"]) >= 3, "preview lists the pages per language")
+            async with s.get(FAKE + "/_lovelace") as x: lv = await x.json()
+            check(lv["configs"] == {}, "preview publishes nothing")
+
+            st, r = await req("POST", "/api/dashboards/publish", {"spec": spec})
+            check(st == 200 and r["paths"] == ["home-en", "home-fr"], f"published both languages ({st} {r})")
+            async with s.get(FAKE + "/_lovelace") as x: lv = await x.json()
+            made = {x["url_path"]: x for x in lv["dashboards"]}
+            check(made["home-en"]["title"] == "Home" and made["home-fr"]["title"] == "Maison" and not made["home-fr"]["require_admin"],
+                  "dashboards created, in the sidebar, for everyone")
+            cfg_fr = json.dumps(lv["configs"]["home-fr"], ensure_ascii=False)
+            check("Cuisine" in cfg_fr and "light.not_here" not in cfg_fr and "family-board" not in lv["configs"], "French dashboard has the French labels; others untouched")
+            check(lv["configs"]["home-en"] == {"views": dashgen.build(r_spec := (await req("GET", "/api/dashboards"))[1]["spec"], "en")["views"]},
+                  "published config is exactly the generator's output")
+            n = len(lv["dashboards"])
+            spec["title"]["fr"] = "Chez nous"
+            st, r = await req("POST", "/api/dashboards/publish", {"spec": spec})
+            async with s.get(FAKE + "/_lovelace") as x: lv = await x.json()
+            check(st == 200 and len(lv["dashboards"]) == n and next(x for x in lv["dashboards"] if x["url_path"] == "home-fr")["title"] == "Chez nous",
+                  "publishing again updates, never duplicates")
+            st, r = await req("POST", "/api/dashboards/publish", {"spec": {**spec, "url_path": {"en": "family-board", "fr": "home-fr"}}})
+            async with s.get(FAKE + "/_lovelace") as x: lv = await x.json()
+            check(st == 409 and "family-board" not in lv["configs"], f"a dashboard Remote Support did not make is never overwritten ({st})")
+
+            st, d = await req("GET", "/api/dashboards")
+            check(d["spec"]["title"]["fr"] == "Chez nous" and d["published"]["by"] == "Pat Owner", f"owner's last publish remembered ({d['published']})")
+            st, ps = await req("GET", "/api/state")
+            acts = [e["action"] for e in ps["audit"]]
+            check("saved the dashboards" in acts and any(a.startswith("published the dashboards") for a in acts), f"activity log shows saves and publishes")
+            async with s.get(FAKE + "/_calls") as x: calls = await x.json()
+            check("CORE POST /services/persistent_notification/create" in calls, "publishing raises a Home Assistant notification")
+            empty = dashgen.build({"languages": ["en"], "title": {"en": "T"}, "url_path": {"en": "t-en"}, "floors": [{"id": "a", "en": "A", "items": []}]}, "en")
+            check(empty["views"], "generator copes with an empty floor and no people, weather or extras")
+    finally:
+        for p in procs: p.terminate()
+    print("\n%d failed" % len(FAILS) if FAILS else "\nALL PASSED")
+    if FAILS:
+        for f in ("agent.log", "fakes.log"):
+            print(f"--- {f}"); print((T / f).read_text()[-3000:])
+    sys.exit(1 if FAILS else 0)
+
+asyncio.run(main())

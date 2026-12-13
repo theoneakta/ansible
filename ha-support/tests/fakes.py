@@ -72,7 +72,10 @@ STATES = [
     {"entity_id": "lock.emma_window", "state": "locked", "attributes": {"friendly_name": "Emma's window lock"}},
     {"entity_id": "switch.kitchen_config", "state": "on", "attributes": {"friendly_name": "Kitchen plug LED"}},
 ]
-AREAS = [{"area_id": "emma_room", "name": "Emma's room"}, {"area_id": "kitchen", "name": "Kitchen"}, {"area_id": "entrance", "name": "Entrance"}]
+AREAS = [{"area_id": "emma_room", "name": "Emma's room", "floor_id": "upstairs"}, {"area_id": "kitchen", "name": "Kitchen", "floor_id": "ground"},
+         {"area_id": "entrance", "name": "Entrance"}]
+FLOORS = [{"floor_id": "upstairs", "name": "Second floor", "level": 1}, {"floor_id": "ground", "name": "Main floor", "level": 0}]
+LOVELACE = {"dashboards": [{"id": "family_board", "url_path": "family-board", "title": "Family", "mode": "storage"}], "configs": {}}
 DEVICES = [{"id": "dev_emma_lamp", "area_id": "emma_room"}, {"id": "dev_kitchen", "area_id": "kitchen"}]
 ENTRIES = [
     {"entry_id": "e1", "domain": "esphome", "title": "Kitchen plug", "state": "loaded", "source": "zeroconf"},
@@ -154,6 +157,16 @@ async def ws(request):
             elif m["type"] == "config/entity_registry/list": res = REGISTRY
             elif m["type"] == "config/area_registry/list": res = AREAS
             elif m["type"] == "config/device_registry/list": res = DEVICES
+            elif m["type"] == "config/floor_registry/list": res = FLOORS
+            elif m["type"] == "lovelace/dashboards/list": res = LOVELACE["dashboards"]
+            elif m["type"] == "lovelace/dashboards/create":
+                res = {k: m[k] for k in ("url_path", "title", "icon", "show_in_sidebar", "require_admin", "mode") if k in m}
+                res["id"] = m["url_path"].replace("-", "_"); LOVELACE["dashboards"].append(res)
+            elif m["type"] == "lovelace/dashboards/update":
+                res = next(d for d in LOVELACE["dashboards"] if d["id"] == m["dashboard_id"]); res["title"] = m.get("title", res["title"])
+            elif m["type"] == "lovelace/config/save": LOVELACE["configs"][m.get("url_path")] = m["config"]
+            elif m["type"] == "lovelace/config":
+                res = LOVELACE["configs"].get(m.get("url_path")); ok = res is not None
             elif m["type"] == "get_states": res = STATES
             elif m["type"] == "get_config": res = dict(HA_CONFIG)
             elif m["type"] == "config/core/update":
@@ -244,13 +257,14 @@ async def cf_state(request): return web.json_response(CF)
 async def nb_state(request): return web.json_response(NB)
 
 async def calls(request): return web.json_response(CALLS)
+async def lovelace_state(request): return web.json_response(LOVELACE)
 async def core_ssl(request): CORE["ssl"] = request.query.get("on") == "1"; return web.json_response(CORE)
 
 async def main():
     a = web.Application()
     a.router.add_get("/core/websocket", ws)
     a.router.add_route("*", "/core/api/{p:.*}", core)
-    a.router.add_get("/_calls", calls)
+    a.router.add_get("/_calls", calls); a.router.add_get("/_lovelace", lovelace_state)
     a.router.add_post("/_core_ssl", core_ssl)
     a.router.add_post("/_state", set_state)
     a.router.add_route("*", "/{p:.*}", sup)
