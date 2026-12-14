@@ -226,7 +226,7 @@ async def main():
         spec = d["suggestion"]
         st, d, _ = await call("POST", db_, {"spec": spec}, cookie=sess["sup1"]); check(st == 200 and d["spec"]["languages"] == ["en", "fr"], f"support saves the dashboards {st}")
         st, d, _ = await call("POST", f"{db_}/publish", {"spec": spec}, cookie=sess["sup1"]); check(st == 200 and d["paths"] == ["home-en", "home-fr"], f"support publishes {st} {d}")
-        st, d, _ = await call("POST", f"{db_}/publish", {"spec": {**spec, "url_path": {"en": "family-board", "fr": "home-fr"}}}, cookie=sess["sup1"])
+        st, d, _ = await call("POST", f"{db_}/publish", {"spec": {**spec, "url_path": {"en": "family-board", "fr": "home-fr"}}, "take_over": True}, cookie=sess["sup1"])
         check(st == 409, f"support cannot overwrite the owner's own dashboard ({st})")
         async with s.get("http://127.0.0.1:8099/api/state") as r: ps = await r.json()
         check(any(e["action"].startswith("published the dashboards") and "sup1" in e.get("who", json.dumps(e)) for e in ps["audit"]), "owner's log names the staff member who published")

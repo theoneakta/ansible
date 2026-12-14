@@ -99,6 +99,18 @@ async def main():
             st, r = await req("POST", "/api/dashboards/publish", {"spec": {**spec, "url_path": {"en": "family-board", "fr": "home-fr"}}})
             async with s.get(FAKE + "/_lovelace") as x: lv = await x.json()
             check(st == 409 and "family-board" not in lv["configs"], f"a dashboard Remote Support did not make is never overwritten ({st})")
+            check("replace it" in str(r), f"the refusal offers to replace it ({r})")
+
+            st, d = await req("GET", "/api/dashboards")
+            saved_spec = d["spec"]
+            st, r = await req("POST", "/api/dashboards/publish", {"spec": {**spec, "url_path": {"en": "family-board", "fr": "home-fr"}}, "take_over": True})
+            async with s.get(FAKE + "/_lovelace") as x: lv = await x.json()
+            st2, d = await req("GET", "/api/dashboards")
+            check(st == 200 and "family-board" in lv["configs"] and "family-board" in d["managed"],
+                  f"the owner can replace it on purpose, and it is ours from then on ({st} {d.get('managed')})")
+            check("replace existing dashboards" in (T / "agent/audit.log").read_text(), "owner's log says they let it replace a dashboard")
+            # back to the normal addresses for the checks below
+            await req("POST", "/api/dashboards/publish", {"spec": spec})
 
             st, d = await req("GET", "/api/dashboards")
             check(d["spec"]["title"]["fr"] == "Chez nous" and d["published"]["by"] == "Pat Owner", f"owner's last publish remembered ({d['published']})")
