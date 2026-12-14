@@ -61,11 +61,14 @@ async def main():
             for what, spec in (("no language", bad(languages=[])), ("bad address", bad(url_path={"en": "Home", "fr": "home-fr"})),
                                ("same address twice", bad(url_path={"en": "home-x", "fr": "home-x"})),
                                ("floor id that is a page name", bad(floors=[{**sug["floors"][0], "id": "lights"}])),
-                               ("label too long", bad(floors=[{**sug["floors"][0], "items": [{"entity": "light.kitchen", "kind": "light", "en": "x" * 61}]}])),
                                ("icon not mdi", bad(floors=[{**sug["floors"][0], "items": [{"entity": "light.kitchen", "kind": "light", "en": "K", "icon": "fa:x"}]}])),
                                ("unknown type", bad(floors=[{**sug["floors"][0], "items": [{"entity": "light.kitchen", "kind": "rocket", "en": "K"}]}]))):
                 st, r = await req("POST", "/api/dashboards", {"spec": spec}); check(st == 400, f"refused: {what} ({st} {r})")
 
+            st, r = await req("POST", "/api/dashboards", {"spec": bad(floors=[{**sug["floors"][0], "items": [{"entity": "light.kitchen", "kind": "light", "en": "Kitchen ceiling " * 6, "fr": "   "}]}])})
+            it = r["spec"]["floors"][0]["items"][0] if st == 200 else {}
+            check(st == 200 and len(it.get("en", "")) <= 60 and it["en"].startswith("Kitchen ceiling") and "fr" not in it,
+                  f"a too-long label is shortened at a word, a blank one left out ({st} {it})")
             spec = json.loads(json.dumps(sug))
             spec["floors"][0]["items"].append({"entity": "light.not_here", "kind": "light", "en": "Ghost"})
             spec["floors"][0]["items"][0]["fr"] = "Cuisine"
