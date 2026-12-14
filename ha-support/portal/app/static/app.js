@@ -184,6 +184,9 @@ async function viewBoxes(main) {
   const list = el("div", { class: "card" }, el("p", { class: "muted" }, "Loading…"));
   main.append(el("div", { class: "bar" }, el("h1", { class: "grow" }, "Boxes"),
     isAdmin() ? el("button", { class: "primary", onclick: addCustomer }, "Add customer") : null), list);
+  const waiting = el("div");
+  list.before(waiting);
+  joinRequests(waiting);
   const d = await GET("/customers");
   clear(list);
   if (d.netbird_error) list.append(el("p", { class: "bad" }, `NetBird: ${d.netbird_error}`));
@@ -194,6 +197,38 @@ async function viewBoxes(main) {
     el("td", {}, pill(c.sub_status), c.renews ? el("span", { class: "note" }, ` renews ${c.renews}`) : null)))));
   if (d.unmatched_boxes.length) list.append(el("h3", {}, "Boxes in NetBird without a customer"),
     el("ul", { class: "list-tight" }, d.unmatched_boxes.map((b) => el("li", {}, `${b.name} ${b.ip} ${b.online ? "(online)" : ""}`))));
+}
+// Boxes that asked to join from the add-on: the owner already accepted the agreement there. Approving makes
+// the customer and its NetBird key; the box picks up its code by itself within a few seconds.
+async function joinRequests(box) {
+  let d;
+  try { d = await GET("/join-requests"); } catch (e) { return; }
+  clear(box);
+  if (!d.requests.length) return;
+  box.append(el("div", { class: "card" }, el("h3", {}, "Waiting to join"),
+    el("p", { class: "note" }, "These boxes asked for support from the Remote Support add-on. Approve only if the customer sees the same check code."),
+    tbl(["Name", "Check code", "Home Assistant", "Asked", ""], d.requests.map((r) => el("tr", {},
+      el("td", {}, el("strong", {}, r.name), r.contact ? el("div", { class: "note" }, r.contact) : null),
+      el("td", {}, el("code", { class: "secret", style: "font-size:1.15em;letter-spacing:.08em" }, r.check_code)),
+      el("td", {}, r.ha_name || ""),
+      el("td", { class: "num muted" }, ago(r.created)),
+      el("td", {}, isAdmin() ? [
+        el("button", { class: "primary", onclick: () => approveJoin(r) }, "Approve"), " ",
+        el("button", { class: "danger", onclick: () => act(() => POST(`/join-requests/${r.id}/decline`), () => route()) }, "Decline")] : null))))));
+}
+function approveJoin(r) {
+  modal(`Approve ${r.name}`, form([
+    el("p", {}, "Check code ", el("code", { class: "secret", style: "font-size:1.3em;letter-spacing:.1em" }, r.check_code),
+      " - the customer's Remote Support page must show the same code."),
+    el("input", { type: "hidden", name: "check_code", value: r.check_code }),
+    field("Customer name", el("input", { name: "name", required: true, value: r.name })),
+    field("Box name in NetBird", el("input", { name: "peer_name", value: r.peer_name, pattern: "[a-z0-9][a-z0-9-]{1,40}" })),
+    field("E-mail", el("input", { name: "email", type: "email" })),
+    field("Phone or other contact", el("input", { name: "contact", value: r.contact || "" })),
+  ], "Approve", async (v) => {
+    await POST(`/join-requests/${r.id}/approve`, v);
+    closeModal(); toast(`${v.name} approved. The box joins by itself within a minute.`); route();
+  }), []);
 }
 function addCustomer() {
   modal("Add customer", form([

@@ -142,6 +142,10 @@ def db():
         CREATE TABLE IF NOT EXISTS phone_joins(
           token_hash TEXT PRIMARY KEY, customer_id INTEGER NOT NULL, key TEXT NOT NULL, key_id TEXT,
           name TEXT, expires INTEGER NOT NULL, created INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS join_requests(
+          id INTEGER PRIMARY KEY, check_code TEXT NOT NULL, secret_hash TEXT NOT NULL, name TEXT, contact TEXT,
+          ha_name TEXT, ip TEXT, created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+          customer_id INTEGER, code TEXT, decided_by TEXT, decided_at INTEGER);
         CREATE TABLE IF NOT EXISTS ticket_messages(
           id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL, at INTEGER, user TEXT, staff INTEGER, body TEXT);
         """)
@@ -624,6 +628,12 @@ async def new_code_for(c_id, peer_name, user):
 async def a_customer_add(request):
     admin_only(request)
     b = await body_of(request)
+    cid, code = await create_customer(b, request["user"]["username"])
+    return web.json_response({"ok": True, "id": cid, "enrollment_code": code, "key_days": KEY_DAYS})
+
+
+async def create_customer(b, user):
+    """New customer + its box's NetBird key and enrollment code. Returns (id, code)."""
     name = str(b.get("name", "")).strip()[:80]
     if not name:
         raise fail(400, "name is required")
@@ -639,16 +649,16 @@ async def a_customer_add(request):
                             str(b.get("email", "")).strip()[:120]))
     except sqlite3.IntegrityError:
         raise fail(409, f"box name {peer} is in use")
-    audit(request["user"]["username"], "added customer", f"{name} ({peer})")
+    audit(user, "added customer", f"{name} ({peer})")
     if PHONE_DOMAIN:
         pn = random_phone_name()
         db().execute("UPDATE customers SET phone_name=? WHERE id=?", (pn, cur.lastrowid))
     try:
-        code = await new_code_for(cur.lastrowid, peer, request["user"]["username"])
+        code = await new_code_for(cur.lastrowid, peer, user)
     except web.HTTPException:
         db().execute("DELETE FROM customers WHERE id=?", (cur.lastrowid,))
         raise
-    return web.json_response({"ok": True, "id": cur.lastrowid, "enrollment_code": code, "key_days": KEY_DAYS})
+    return cur.lastrowid, code
 
 
 def get_customer(request):
@@ -1245,6 +1255,110 @@ async def b_phone_remove(request):
     return web.json_response({"ok": True, "removed": p.get("name")})
 
 
+# --------------------------------------------------------------- boxes asking to join
+# A new box asks on its own (the owner accepted the agreement in the add-on first) and shows a short check code.
+# Staff approve it here: that makes the customer and its enrollment code, and only the box that asked (it holds
+# the secret behind secret_hash) can collect the code. Requests expire after a day; at most 5 an hour per address.
+JOIN_TTL = 24 * 3600
+JOIN_CODE_KEEP = 3600          # an approved code stays collectable this long, then it is wiped
+JOIN_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679"
+
+
+def join_purge():
+    db().execute("DELETE FROM join_requests WHERE status IN ('pending','declined','cancelled') AND created<?",
+                 (now() - JOIN_TTL,))
+    db().execute("UPDATE join_requests SET code=NULL WHERE code IS NOT NULL AND decided_at<?",
+                 (now() - JOIN_CODE_KEEP,))
+
+
+def join_secret_ok(r, secret):
+    return bool(secret) and hmac.compare_digest(hashlib.sha256(secret.encode()).hexdigest(), r["secret_hash"])
+
+
+async def b_join(request):
+    b = await body_of(request)
+    ip = client_ip(request)
+    join_purge()
+    sh = str(b.get("secret_hash", ""))
+    if not re.fullmatch(r"[0-9a-f]{64}", sh):
+        raise fail(400, "secret_hash: sha256 hex")
+    if db().execute("SELECT COUNT(*) FROM join_requests WHERE ip=? AND created>?", (ip, now() - 3600)).fetchone()[0] >= 5:
+        raise fail(429, "too many requests from this address, try again in an hour")
+    if db().execute("SELECT COUNT(*) FROM join_requests WHERE status='pending'").fetchone()[0] >= 50:
+        raise fail(429, "too many boxes waiting, try again later")
+    name = str(b.get("name", "")).strip()[:80]
+    if not name:
+        raise fail(400, "your name is required")
+    code = "".join(secrets.choice(JOIN_ALPHABET) for _ in range(6))
+    code = f"{code[:3]}-{code[3:]}"
+    cur = db().execute("INSERT INTO join_requests(check_code,secret_hash,name,contact,ha_name,ip,created) "
+                       "VALUES(?,?,?,?,?,?,?)", (code, sh, name, str(b.get("contact", "")).strip()[:120],
+                                                 str(b.get("ha_name", "")).strip()[:80], ip, now()))
+    audit("box", "asked to join", f"{name} ({code})")
+    return web.json_response({"id": cur.lastrowid, "check_code": code, "expires": iso(now() + JOIN_TTL)})
+
+
+async def b_join_poll(request):
+    b = await body_of(request)
+    join_purge()
+    r = db().execute("SELECT * FROM join_requests WHERE id=?", (int(request.match_info["id"]),)).fetchone()
+    if not r or not join_secret_ok(r, str(b.get("secret", ""))):
+        await asyncio.sleep(1)
+        raise fail(404, "no such request (it may have expired)")
+    if b.get("cancel") and r["status"] == "pending":
+        db().execute("UPDATE join_requests SET status='cancelled' WHERE id=?", (r["id"],))
+        audit("box", "cancelled its request to join", f"{r['name']} ({r['check_code']})")
+        return web.json_response({"status": "cancelled"})
+    if r["status"] == "approved":
+        if not r["code"]:
+            return web.json_response({"status": "expired"})
+        return web.json_response({"status": "approved", "enrollment_code": r["code"]})
+    return web.json_response({"status": r["status"], "check_code": r["check_code"],
+                              "expires": iso(r["created"] + JOIN_TTL)})
+
+
+async def a_join_requests(request):
+    join_purge()
+    rows = db().execute("SELECT * FROM join_requests WHERE status='pending' ORDER BY created").fetchall()
+    return web.json_response({"requests": [
+        {"id": r["id"], "check_code": r["check_code"], "name": r["name"], "contact": r["contact"],
+         "ha_name": r["ha_name"], "ip": r["ip"], "created": iso(r["created"]),
+         "peer_name": slugify(r["name"])} for r in rows]})
+
+
+def pending_join(request):
+    r = db().execute("SELECT * FROM join_requests WHERE id=? AND status='pending'",
+                     (int(request.match_info["id"]),)).fetchone()
+    if not r:
+        raise fail(404, "no such request (it may have expired or been handled)")
+    return r
+
+
+async def a_join_approve(request):
+    admin_only(request)
+    r = pending_join(request)
+    b = await body_of(request)
+    if str(b.get("check_code", "")).strip().upper() != r["check_code"]:
+        raise fail(400, "the check code does not match")
+    user = request["user"]["username"]
+    cid, code = await create_customer({"name": b.get("name") or r["name"], "peer_name": b.get("peer_name"),
+                                       "email": b.get("email", ""), "contact": b.get("contact") or r["contact"],
+                                       "notes": b.get("notes", "")}, user)
+    db().execute("UPDATE join_requests SET status='approved', customer_id=?, code=?, decided_by=?, decided_at=? "
+                 "WHERE id=?", (cid, code, user, now(), r["id"]))
+    audit(user, "approved a box asking to join", f"{r['name']} ({r['check_code']})", cid)
+    return web.json_response({"ok": True, "id": cid})
+
+
+async def a_join_decline(request):
+    admin_only(request)
+    r = pending_join(request)
+    db().execute("UPDATE join_requests SET status='declined', decided_by=?, decided_at=? WHERE id=?",
+                 (request["user"]["username"], now(), r["id"]))
+    audit(request["user"]["username"], "declined a box asking to join", f"{r['name']} ({r['check_code']})")
+    return web.json_response({"ok": True})
+
+
 def esc(t):
     return (str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;"))
 
@@ -1719,6 +1833,11 @@ def make_app():
     r.add_get("/api/box/phones", b_phones)
     r.add_post("/api/box/phones", b_phone_add)
     r.add_post("/api/box/phones/{pid}/remove", b_phone_remove)
+    r.add_post("/api/box/join", b_join)
+    r.add_post("/api/box/join/{id:\\d+}", b_join_poll)
+    r.add_get("/api/join-requests", a_join_requests)
+    r.add_post("/api/join-requests/{id:\\d+}/approve", a_join_approve)
+    r.add_post("/api/join-requests/{id:\\d+}/decline", a_join_decline)
     r.add_get("/join/{token}", join_page)
     r.add_get("/", index)
     r.add_static("/static", STATIC)
