@@ -1,0 +1,44 @@
+---
+# Nightly cleanup of Emby's transcode scratch space.
+#
+# Emby writes transcodes to /transcode (a small tmpfs in its compose file) and
+# only empties it when the server starts. Folders left by abandoned sessions
+# pile up until the tmpfs is full, and then every transcode fails with
+# "No space left on device" (playback freezes after a few seconds).
+#
+# Installs a root cron job on the Emby host that deletes transcode folders
+# older than emby_transcode_max_age_min. Active sessions keep writing to their
+# folder, so they are never that old.
+#
+# Run:  ansible-playbook playbooks/emby_transcode_cleanup.yml -e target=<emby host>
+- name: Emby transcode cleanup cron
+  hosts: "{{ target | default('emby') }}"
+  become: true
+  gather_facts: false
+  vars:
+    emby_container: emby
+    emby_transcode_dir: /transcode/transcoding-temp
+    emby_transcode_max_age_min: 360
+    emby_cleanup_hour: "4"
+    emby_cleanup_minute: "15"
+  tasks:
+    - name: Install the cleanup script
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/emby-transcode-cleanup
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Managed by Ansible (emby_transcode_cleanup.yml).
+          # Delete Emby transcode folders not written to for {{ emby_transcode_max_age_min }} minutes.
+          docker ps --format '{{ '{{' }}.Names{{ '}}' }}' | grep -qx '{{ emby_container }}' || exit 0
+          docker exec {{ emby_container }} find {{ emby_transcode_dir }} -mindepth 1 -maxdepth 1 \
+            -mmin +{{ emby_transcode_max_age_min }} -exec rm -rf {} + 2>/dev/null
+          logger -t emby-transcode-cleanup "$(docker exec {{ emby_container }} df -h /transcode | tail -1)"
+
+    - name: Schedule it nightly
+      ansible.builtin.cron:
+        name: emby transcode cleanup
+        user: root
+        hour: "{{ emby_cleanup_hour }}"
+        minute: "{{ emby_cleanup_minute }}"
+        job: /usr/local/sbin/emby-transcode-cleanup
