@@ -71,12 +71,28 @@ STATES = [
     {"entity_id": "lock.front_door", "state": "locked", "attributes": {"friendly_name": "Front door"}},
     {"entity_id": "lock.emma_window", "state": "locked", "attributes": {"friendly_name": "Emma's window lock"}},
     {"entity_id": "switch.kitchen_config", "state": "on", "attributes": {"friendly_name": "Kitchen plug LED"}},
+    # integrations: a WLED strip, a custom (HACS) printer integration, a phone
+    {"entity_id": "light.stairs_wled", "state": "on", "attributes": {"friendly_name": "Stairs WLED", "effect": "Rainbow"}},
+    {"entity_id": "select.stairs_wled_preset", "state": "Evening", "attributes": {"friendly_name": "Stairs WLED Preset"}},
+    {"entity_id": "select.stairs_wled_color_palette", "state": "Party", "attributes": {"friendly_name": "Stairs WLED Color palette"}},
+    {"entity_id": "number.stairs_wled_speed", "state": "128", "attributes": {"friendly_name": "Stairs WLED Speed"}},
+    {"entity_id": "switch.stairs_wled_nightlight", "state": "off", "attributes": {"friendly_name": "Stairs WLED Nightlight"}},
+    {"entity_id": "sensor.stairs_wled_estimated_current", "state": "512", "attributes": {"friendly_name": "Stairs WLED Estimated current"}},
+    {"entity_id": "sensor.printer_progress", "state": "42", "attributes": {"friendly_name": "P1S Print progress"}},
+    {"entity_id": "button.printer_pause", "state": "unknown", "attributes": {"friendly_name": "P1S Pause printing"}},
+    {"entity_id": "sensor.pat_phone_battery", "state": "80", "attributes": {"friendly_name": "Pat phone battery"}},
 ]
 AREAS = [{"area_id": "emma_room", "name": "Emma's room", "floor_id": "upstairs"}, {"area_id": "kitchen", "name": "Kitchen", "floor_id": "ground"},
          {"area_id": "entrance", "name": "Entrance"}]
 FLOORS = [{"floor_id": "upstairs", "name": "Second floor", "level": 1}, {"floor_id": "ground", "name": "Main floor", "level": 0}]
 LOVELACE = {"dashboards": [{"id": "family_board", "url_path": "family-board", "title": "Family", "mode": "storage"}], "configs": {}}
-DEVICES = [{"id": "dev_emma_lamp", "area_id": "emma_room"}, {"id": "dev_kitchen", "area_id": "kitchen"}]
+DEVICES = [{"id": "dev_emma_lamp", "area_id": "emma_room"}, {"id": "dev_kitchen", "area_id": "kitchen"},
+           {"id": "dev_wled", "name": "Stairs WLED"}, {"id": "dev_printer", "name": "P1S", "name_by_user": None},
+           {"id": "dev_phone", "name": "Pat phone"}]
+MANIFESTS = [{"domain": "wled", "name": "WLED", "is_built_in": True, "integration_type": "device"},
+             {"domain": "bambu_lab", "name": "Bambu Lab", "is_built_in": False, "integration_type": None},
+             {"domain": "mobile_app", "name": "Mobile App", "is_built_in": True, "integration_type": "device"},
+             {"domain": "hassio", "name": "Home Assistant Supervisor", "is_built_in": True}]
 ENTRIES = [
     {"entry_id": "e1", "domain": "esphome", "title": "Kitchen plug", "state": "loaded", "source": "zeroconf"},
     {"entry_id": "e2", "domain": "frigate", "title": "Frigate", "state": "loaded", "source": "user"},
@@ -98,8 +114,17 @@ REGISTRY = [
     {"entity_id": "switch.kitchen_config", "device_id": "dev_kitchen", "entity_category": "config"},
     {"entity_id": "lock.front_door", "area_id": "entrance"},
     {"entity_id": "lock.emma_window", "area_id": "emma_room"},
+    {"entity_id": "light.stairs_wled", "platform": "wled", "device_id": "dev_wled", "translation_key": "segment"},
+    {"entity_id": "select.stairs_wled_preset", "platform": "wled", "device_id": "dev_wled", "translation_key": "preset"},
+    {"entity_id": "select.stairs_wled_color_palette", "platform": "wled", "device_id": "dev_wled", "translation_key": "color_palette", "entity_category": "config"},
+    {"entity_id": "number.stairs_wled_speed", "platform": "wled", "device_id": "dev_wled", "translation_key": "speed", "entity_category": "config"},
+    {"entity_id": "switch.stairs_wled_nightlight", "platform": "wled", "device_id": "dev_wled", "translation_key": "nightlight", "entity_category": "config"},
+    {"entity_id": "sensor.stairs_wled_estimated_current", "platform": "wled", "device_id": "dev_wled", "translation_key": "estimated_current", "entity_category": "diagnostic"},
+    {"entity_id": "sensor.printer_progress", "platform": "bambu_lab", "device_id": "dev_printer"},
+    {"entity_id": "button.printer_pause", "platform": "bambu_lab", "device_id": "dev_printer"},
+    {"entity_id": "sensor.pat_phone_battery", "platform": "mobile_app", "device_id": "dev_phone"},
 ]
-HA_CONFIG = {"external_url": None, "internal_url": None}
+HA_CONFIG = {"external_url": None, "internal_url": None, "version": "2026.12.2"}
 SUBS = []  # (websocket, subscription id) for state_changed
 FLOWS = {"flow0001": {"flow_id": "flow0001", "handler": "shelly", "type": "form", "step_id": "user",
                 "data_schema": [{"name": "host", "type": "string", "required": True}], "errors": {}}}
@@ -168,6 +193,7 @@ async def ws(request):
             elif m["type"] == "lovelace/config":
                 res = LOVELACE["configs"].get(m.get("url_path")); ok = res is not None
             elif m["type"] == "get_states": res = STATES
+            elif m["type"] == "manifest/list": res = MANIFESTS
             elif m["type"] == "get_config": res = dict(HA_CONFIG)
             elif m["type"] == "config/core/update":
                 HA_CONFIG.update({k: v for k, v in m.items() if k in ("external_url", "internal_url")})

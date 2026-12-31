@@ -6,6 +6,7 @@ from aiohttp import ClientSession
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "addon/remote_support/agent"))
 import dashgen  # noqa: E402
+import dashboards  # noqa: E402
 T = Path("/tmp/hd-test"); (T / "agent").mkdir(parents=True, exist_ok=True)
 FAILS = []
 def check(cond, what):
@@ -52,6 +53,49 @@ async def main():
                   "switch.emma_pc_plug": "light", "lock.emma_window": "lock"}, f"devices placed by their room's floor, typed ({up['items']})")
             check(d["spec"] is None and d["published"] is None, "nothing saved or published yet")
 
+            # integrations: built in and custom, WLED with its own card
+            apps = {a["domain"]: a for a in d["inventory"]["integrations"]}
+            check(set(apps) == {"wled", "bambu_lab"}, f"integrations listed, phones and add-ons left out ({sorted(apps)})")
+            check(apps["bambu_lab"]["custom"] and not apps["wled"]["custom"], "custom (HACS) integrations are marked as such")
+            wl = {x["entity_id"] for x in apps["wled"]["devices"][0]["entities"]}
+            check("number.stairs_wled_speed" in wl and "sensor.stairs_wled_estimated_current" not in wl,
+                  f"WLED brings its settings (speed, palette), not its diagnostics ({sorted(wl)})")
+            check("21.4" not in json.dumps(apps) and "Evening" not in json.dumps(d), "integration list carries no states")
+            check(sug.get("integrations") == [{"domain": "wled", "en": "Light strips", "fr": "Bandes lumineuses"}],
+                  f"a box with WLED gets its page in the suggestion ({sug.get('integrations')})")
+            check(d["app_defaults"]["wled"]["made_for"], "editor knows which integrations have their own card")
+            ispec = {**sug, "integrations": [{"domain": "wled", "en": "Strips", "fr": "Bandes"}, {"domain": "bambu_lab", "en": "Printer"},
+                                             {"domain": "nope"}, {"domain": "wled"}]}
+            st, r = await req("POST", "/api/dashboards/preview", {"spec": ispec})
+            pages = [p["title"] for p in r["outline"]["fr"]["pages"]] if st == 200 else []
+            check(st == 200 and "Bandes" in pages and "Printer" in pages and "nope" in r["dropped"] and pages.count("Bandes") == 1,
+                  f"integration pages in the preview, unknown one left out, no duplicate ({st} {pages} {r.get('dropped')})")
+            full = dashboards.expand(dashboards.clean(ispec, d["inventory"])[0], d["inventory"])
+            cfg = dashgen.build(full, "fr")
+            home = json.dumps(cfg["views"][0], ensure_ascii=False)
+            check('"/home-fr/app-wled"' in home and '"/home-fr/app-bambu-lab"' in home, "Home has a button per integration page")
+            wv = next(v for v in cfg["views"] if v["path"] == "app-wled")
+            cards = wv["sections"][0]["cards"]
+            feats = {c["entity"]: [f["type"] for f in c.get("features", [])] for c in cards if c["type"] == "tile"}
+            check(cards[0]["heading"] == "Escalier WLED" and feats.get("light.stairs_wled") == ["light-brightness", "light-color", "light-effect"],
+                  f"WLED card: the strip with brightness, colour and effects ({feats.get('light.stairs_wled')})")
+            check(feats.get("select.stairs_wled_preset") == ["select-options"] and feats.get("number.stairs_wled_speed") == ["numeric-input"]
+                  and "switch.stairs_wled_nightlight" in feats and "sensor.stairs_wled_estimated_current" not in feats,
+                  f"WLED card: preset, speed, nightlight; no diagnostics ({sorted(feats)})")
+            names = {c["entity"]: c["name"] for c in cards if c["type"] == "tile"}
+            check(names["select.stairs_wled_preset"] == "Préréglage" and names["number.stairs_wled_speed"] == "Vitesse", f"WLED rows in French ({names})")
+            old = dashgen.build({**full, "ha_version": "2026.6.1"}, "en")
+            ot = next(c for v in old["views"] if v["path"] == "app-wled" for c in v["sections"][0]["cards"] if c.get("entity") == "light.stairs_wled")
+            check([f["type"] for f in ot["features"]] == ["light-brightness"], "older Home Assistant: no colour or effect rows it cannot draw")
+            bv = next(v for v in cfg["views"] if v["path"] == "app-bambu-lab")
+            bt = {c["entity"]: c for c in bv["sections"][0]["cards"] if c["type"] == "tile"}
+            check(bt["button.printer_pause"]["tap_action"]["perform_action"] == "button.press" and bt["sensor.printer_progress"]["name"] == "Print progress",
+                  f"other integrations: plain tiles, names without the device's name ({ {k: v['name'] for k, v in bt.items()} })")
+            st, r = await req("POST", "/api/dashboards", {"spec": {**ispec, "floors": [{**sug["floors"][0], "id": "app-wled"}]}})
+            check(st == 400, f"a floor cannot take an integration page's address ({st})")
+            st, r = await req("POST", "/api/dashboards", {"spec": {**ispec, "integrations": [{"domain": "wled", "icon": "fa:x"}]}})
+            check(st == 400, f"integration icon must be mdi ({st})")
+
             st, page = await req("GET", "/dashboards", raw=True); check(st == 200 and "dash-editor.js" in page, "owner page served in the panel")
             st, js = await req("GET", "/dash-editor.js", raw=True)
             check(st == 200 and js == (ROOT / "portal/app/static/dash-editor.js").read_text(), "panel and portal use the same editor file")
@@ -88,7 +132,8 @@ async def main():
                   "dashboards created, in the sidebar, for everyone")
             cfg_fr = json.dumps(lv["configs"]["home-fr"], ensure_ascii=False)
             check("Cuisine" in cfg_fr and "light.not_here" not in cfg_fr and "family-board" not in lv["configs"], "French dashboard has the French labels; others untouched")
-            check(lv["configs"]["home-en"] == {"views": dashgen.build(r_spec := (await req("GET", "/api/dashboards"))[1]["spec"], "en")["views"]},
+            _, cur = await req("GET", "/api/dashboards")
+            check(lv["configs"]["home-en"] == {"views": dashgen.build(dashboards.expand(cur["spec"], cur["inventory"]), "en")["views"]},
                   "published config is exactly the generator's output")
             n = len(lv["dashboards"])
             spec["title"]["fr"] = "Chez nous"
