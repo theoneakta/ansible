@@ -6,6 +6,8 @@ ok = lambda d: web.json_response({"result": "ok", "data": d})
 CALLS = []
 BUSY = set()
 MARKET = {"accepted": False}
+SELF = {"slug": "91864324_remote_support", "ingress_panel": False, "network": {"8100/tcp": 8100}, "version": "0.8.0",
+        "version_latest": "0.8.1", "update_available": True, "auto_update": False}  # this add-on, as Supervisor sees it
 CORE = {"ssl": False}  # whether Home Assistant itself serves HTTPS (POST /_core_ssl?on=1)  # what the fakes are "updating" right now
 
 async def sup(request):
@@ -18,7 +20,6 @@ async def sup(request):
         "/host/info": {"hostname": "homeassistant", "operating_system": "Home Assistant OS 16.2", "disk_total": 58.0, "disk_used": 12.3, "disk_free": 45.7},
         "/resolution/info": {"unsupported": [], "unhealthy": [], "issues": [], "suggestions": []},
         "/info": {"machine": "raspberrypi5-64"},
-        "/addons/self/info": {"slug": "91864324_remote_support", "ingress_panel": False, "network": {"8100/tcp": 8100}},
         "/network/info": {"interfaces": [{"interface": "end0", "primary": True, "ipv4": {"address": ["192.0.2.10/24"]}}]},
         "/store/repositories": [{"slug": "core", "name": "Official add-ons", "source": "core"},
                                 {"slug": "91864324", "name": "Domova add-ons", "source": "https://github.com/DomovaInc/ha-remote-support"},
@@ -29,6 +30,11 @@ async def sup(request):
     }
     if p in table:
         return ok(table[p])
+    if p == "/addons/self/info":
+        return ok(SELF)
+    if p == "/addons/self/options" and request.method == "POST":
+        SELF.update({k: v for k, v in (await request.json()).items() if k in ("ingress_panel", "auto_update")})
+        return ok({})
     if p == "/jobs/info":
         jobs = []
         if "core" in BUSY:
@@ -104,6 +110,7 @@ REGISTRY = [
     {"entity_id": "update.mosquitto_broker_update", "platform": "hassio"},
     {"entity_id": "update.kitchen_plug_firmware", "platform": "esphome"},
     {"entity_id": "update.hacs_update", "platform": "hacs"},
+    {"entity_id": "update.remote_support_update", "platform": "hassio", "unique_id": "91864324_remote_support_version_latest"},
     {"entity_id": "sensor.living_temp", "config_entry_id": "e1"},
     {"entity_id": "sensor.garage_temp", "config_entry_id": "e1"},
     {"entity_id": "camera.front_door", "config_entry_id": "e2"},
@@ -139,6 +146,8 @@ async def core(request):
         return web.json_response({**st, "attributes": {**st["attributes"], "in_progress": busy, "update_percentage": 65 if busy else None}})
     if p == "/services/update/install":
         b = await request.json()
+        if b["entity_id"] == "update.remote_support_update":
+            CALLS.append("INSTALL update.remote_support_update"); return web.json_response([])
         if b["entity_id"] == "update.hacs_update":
             if not MARKET["accepted"]:
                 return web.json_response({"message": "Open the Marketplace and read the warning first, installing and updating work once it is accepted."}, status=500)
@@ -283,6 +292,7 @@ async def cf_state(request): return web.json_response(CF)
 async def nb_state(request): return web.json_response(NB)
 
 async def calls(request): return web.json_response(CALLS)
+async def self_state(request): return web.json_response(SELF)
 async def lovelace_state(request): return web.json_response(LOVELACE)
 async def core_ssl(request): CORE["ssl"] = request.query.get("on") == "1"; return web.json_response(CORE)
 
@@ -290,7 +300,7 @@ async def main():
     a = web.Application()
     a.router.add_get("/core/websocket", ws)
     a.router.add_route("*", "/core/api/{p:.*}", core)
-    a.router.add_get("/_calls", calls); a.router.add_get("/_lovelace", lovelace_state)
+    a.router.add_get("/_self", self_state); a.router.add_get("/_calls", calls); a.router.add_get("/_lovelace", lovelace_state)
     a.router.add_post("/_core_ssl", core_ssl)
     a.router.add_post("/_state", set_state)
     a.router.add_route("*", "/{p:.*}", sup)

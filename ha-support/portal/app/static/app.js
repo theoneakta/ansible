@@ -192,7 +192,8 @@ async function viewBoxes(main) {
   if (d.netbird_error) list.append(el("p", { class: "bad" }, `NetBird: ${d.netbird_error}`));
   if (!d.customers.length) list.append(el("p", { class: "muted" }, "No customers yet. Add one to get an enrollment code for their box."));
   else list.append(tbl(["Customer", "Box", "Status", "Last seen", "Plan"], d.customers.map((c) => el("tr", { class: "click", onclick: () => (location.hash = `box/${c.id}`) },
-    el("td", {}, el("strong", {}, c.name), c.email ? el("div", { class: "note" }, c.email) : null), el("td", {}, c.peer_name), el("td", {}, boxState(c)),
+    el("td", {}, el("strong", {}, c.name), c.email ? el("div", { class: "note" }, c.email) : null), el("td", {}, c.peer_name), el("td", {}, boxState(c), c.box && c.box.online && c.box.remote_support && c.box.remote_support.update_available
+      ? el("div", { class: "note" }, `Remote Support ${c.box.remote_support.version} → ${c.box.remote_support.version_latest}`) : null),
     el("td", { class: "num muted" }, c.box ? (c.box.online ? "now" : ago(c.box.last_seen)) : c.code_issued ? `code issued ${c.code_issued}` : ""),
     el("td", {}, pill(c.sub_status), c.renews ? el("span", { class: "note" }, ` renews ${c.renews}`) : null)))));
   if (d.unmatched_boxes.length) list.append(el("h3", {}, "Boxes in NetBird without a customer"),
@@ -407,6 +408,17 @@ function jobTracker(body, agent, jobs, rerender) {
 }
 const ver = (x) => x ? `${x.version || "?"}${x.update_available ? ` → ${x.version_latest}` : ""}` : "?";
 
+// Remote Support itself (add-on 0.8.0+ reports it): installs a waiting version now, when the owner allows it.
+// The add-on restarts during its update, so there is no job to follow: the box drops off for a few minutes.
+function selfUpdate(rs, agent, after) {
+  if (!rs || !rs.update_available) return null;
+  if (!rs.allowed) return el("span", { class: "note" }, "the owner updates this one");
+  if (!can(1)) return el("span", { class: "warn" }, "Update waiting");
+  return el("button", { class: "primary small", onclick: () => confirmJob("Update Remote Support",
+    `Install Remote Support ${rs.version_latest} on this box now? The add-on restarts: the box is off the portal for a few minutes, then back on the new version.`,
+    () => agent("POST", "update/self"), () => { notice(`Remote Support is updating to ${rs.version_latest}. Reload this page in a few minutes.`, "ok"); return after && after(); }) }, "Update now");
+}
+
 async function tabOverview(body, agent) {
   const [s, backups, jobs] = await Promise.all([agent("GET", "status"), agent("GET", "backups").catch(() => []), agent("GET", "jobs").catch(() => [])]);
   const up = s.permissions.updates && can(1);
@@ -431,6 +443,9 @@ async function tabOverview(body, agent) {
   clear(body).append(moveBox,
     el("div", { class: "grid" }, card("Home Assistant Core", s.core, "core", "Core"), card("Home Assistant OS", s.os, "os", "the OS"),
       card("Supervisor", s.supervisor, "supervisor", "Supervisor"),
+      el("div", { class: "card stat" }, el("div", { class: "label" }, "Remote Support"), el("div", { class: "value" }, s.remote_support ? ver(s.remote_support) : s.agent),
+        s.remote_support ? el("div", { class: "muted" }, s.remote_support.auto_update ? "Updates itself automatically" : "Automatic updates off") : el("div", { class: "muted" }, "Older add-on: the owner updates it"),
+        selfUpdate(s.remote_support, agent, null) || (s.remote_support ? el("span", { class: "ok" }, "Up to date") : null)),
       el("div", { class: "card stat" }, el("div", { class: "label" }, "Box"), el("div", { class: "value" }, s.os?.board || s.machine || "?"),
         el("div", { class: "muted" }, `Disk ${gb(s.host?.disk_used)} of ${gb(s.host?.disk_total)} used`),
         s.load && s.load.cpu_percent !== undefined ? el("div", { class: "muted" }, `CPU ${Math.round(s.load.cpu_percent)}% (${s.load.cores} cores, load ${s.load.load[0]})`) : null,
@@ -493,7 +508,7 @@ async function tabUpdates(body, agent, c, which) {
       el("td", {}, el("strong", {}, a.name), el("div", { class: "note" }, a.slug), T.slot(`addon:${a.slug}`)), el("td", { class: "num" }, a.version),
       el("td", { class: "num" + (a.update_available ? " warn" : "") }, a.update_available ? a.version_latest : ""), el("td", { class: "muted" }, a.state),
       el("td", {}, T.busy(`addon:${a.slug}`) ? null : a.update_available && up && !a.slug.endsWith("remote_support") ? el("button", { class: "small primary", onclick: () => confirmJob(`Update ${a.name}`, `Update ${a.name} to ${a.version_latest}? A backup of the app is taken first.`, () => agent("POST", `update/addon/${a.slug}`, { backup: true }), again, `addon:${a.slug}`) }, "Update")
-        : a.update_available && a.slug.endsWith("remote_support") ? el("span", { class: "note" }, "the owner updates this one") : null),
+        : a.update_available && a.slug.endsWith("remote_support") ? (st && st.remote_support ? selfUpdate(st.remote_support, agent, null) : el("span", { class: "note" }, "the owner updates this one")) : null),
       el("td", {}, isAdmin() && !a.slug.endsWith("remote_support") && !T.busy(`addon:${a.slug}`) ? el("button", { class: "small danger", onclick: () => removeApp(a) }, "Remove") : null)))) : el("p", { class: "muted" }, "No apps installed.")), reposCard()),
     firmware: () => entityCard("Device firmware", fw, "No devices report firmware updates. ESPHome, Zigbee (ZHA / Zigbee2MQTT), Shelly, Matter and others show up here when they do."),
     marketplace: () => entityCard("Marketplace (community)", mp, "No Marketplace items.",

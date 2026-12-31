@@ -66,7 +66,7 @@ async def main():
 
         # ---- the box: agent with that code
         (T / "agent/options.json").write_text(json.dumps({"enrollment_code": code, "allow_updates": True, "allow_integration_setup": True,
-            "allow_logs": True, "allow_restart": False, "allow_marketplace": False, "phone_access": True, "installable_addons": ["core_mosquitto"], "blocked_integrations": ["frigate", "onvif", "generic"]}))
+            "allow_logs": True, "allow_restart": False, "allow_marketplace": False, "allow_self_update": True, "phone_access": True, "installable_addons": ["core_mosquitto"], "blocked_integrations": ["frigate", "onvif", "generic"]}))
         bindir = T / "bin"; bindir.mkdir(exist_ok=True)
         nb = bindir / "netbird"
         if not nb.exists(): nb.symlink_to(ROOT / "tests/netbird-stub")
@@ -97,6 +97,28 @@ async def main():
 
         st, d, _ = await call("GET", f"/customers/{cid}/agent/status", cookie=c)
         check(st == 200 and d["core"]["update_available"] and d["permissions"]["restart"] is False, "status through portal")
+        # Remote Support keeps itself up to date: Home Assistant's auto update on after acceptance, support can update now
+        for _ in range(20):
+            async with s.get("http://127.0.0.1:9001/_self") as r: me = await r.json()
+            if me["auto_update"]: break
+            await asyncio.sleep(0.2)
+        check(me["auto_update"], "accepting turns on Home Assistant's automatic updates for Remote Support")
+        rs = d.get("remote_support") or {}
+        check(rs.get("update_available") and rs.get("version_latest") == "0.8.1" and rs.get("allowed") and rs.get("auto_update"),
+              f"portal sees Remote Support's version and its waiting update {rs}")
+        st, d2, _ = await call("GET", "/customers", cookie=c)
+        bx = next(x for x in d2["customers"] if x["id"] == cid)["box"]
+        check((bx.get("remote_support") or {}).get("version_latest") == "0.8.1", "box list knows a Remote Support update waits")
+        st, d2, _ = await call("POST", f"/customers/{cid}/agent/update/addon/91864324_remote_support", {}, cookie=c)
+        check(st == 403, f"the plain add-on update still refuses Remote Support itself ({st})")
+        st, d2, _ = await call("POST", f"/customers/{cid}/agent/update/self", {}, cookie=c)
+        check(st == 202 and d2.get("to") == "0.8.1", f"support starts the Remote Support update ({st} {d2})")
+        await asyncio.sleep(1.6)
+        async with s.get("http://127.0.0.1:9001/_calls") as r: scalls = await r.json()
+        check("INSTALL update.remote_support_update" in scalls, "it goes through Home Assistant's update entity for the add-on")
+        async with s.get("http://127.0.0.1:8099/api/state") as r: ps = await r.json()
+        check(any("update of Remote Support" in e["action"] for e in ps["audit"]) and ps["permissions"]["self_update"],
+              "owner's activity log shows support updated Remote Support")
         st, d, _ = await call("GET", f"/customers/{cid}/agent/updates", cookie=c)
         ids = [e["entity_id"] for e in d["entities"]]
         check(st == 200 and "update.kitchen_plug_firmware" in ids and not any(i.startswith("camera") for i in ids), "updates: firmware listed, no camera")

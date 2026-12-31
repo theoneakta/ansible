@@ -585,6 +585,7 @@ async def agent_hello(c, box):
                 d = await r.json(content_type=None)
                 box["agent"], box["agent_state"] = d.get("agent"), d.get("state")
                 box["agreement"] = d.get("agreement")
+                box["remote_support"] = d.get("remote_support")  # add-on 0.8.0+: its version, waiting update
             elif r.status == 403:
                 box["agent_state"] = "off"  # paused, or an add-on older than 0.1.15 waiting for agreement
     except (asyncio.TimeoutError, ClientError):
@@ -752,6 +753,8 @@ def friendly(method, path):
               "host/reboot": "Rebooted the box"}
     if head in simple:
         return simple[head]
+    if head == "update/self":
+        return "Started the update of Remote Support"
     if head == "update/addon" and len(parts) > 2:
         return f"Updated the add-on {parts[2]}"
     if head == "update/entity" and len(parts) > 2:
