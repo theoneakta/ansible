@@ -72,6 +72,17 @@ async def main():
                   f"integration pages in the preview, unknown one left out, no duplicate ({st} {pages} {r.get('dropped')})")
             full = dashboards.expand(dashboards.clean(ispec, d["inventory"])[0], d["inventory"])
             cfg = dashgen.build(full, "fr")
+            check(ents.get("cover.kitchen_blind", {}).get("battery") == "sensor.kitchen_blind_battery"
+                  and "sensor.kitchen_blind_battery" not in ents and "37" not in json.dumps(d),
+                  "a blind knows its battery sensor (no reading), the sensor is no button of its own")
+            blind = [i for f in full["floors"] for i in f["items"] if i["entity"] == "cover.kitchen_blind"]
+            check(blind and blind[0].get("battery") == "sensor.kitchen_blind_battery", f"expand adds the battery to the blind ({blind})")
+            allc = [c for v in cfg["views"] for sct in v.get("sections", []) for c in sct.get("cards", [])]
+            bt = [c for c in allc if c.get("entity") == "sensor.kitchen_blind_battery"]
+            bl = [c for c in allc if c.get("entity") == "cover.kitchen_blind" and c["type"] == "tile"]
+            check(bt and all(c["name"] == "Batterie" and c["grid_options"]["columns"] == 4 for c in bt)
+                  and bl and all(c["grid_options"]["columns"] == 8 for c in bl),
+                  f"blinds get their battery level beside them ({len(bt)} battery tiles, {len(bl)} blind tiles)")
             home = json.dumps(cfg["views"][0], ensure_ascii=False)
             check('"/home-fr/app-wled"' in home and '"/home-fr/app-bambu-lab"' in home, "Home has a button per integration page")
             wv = next(v for v in cfg["views"] if v["path"] == "app-wled")

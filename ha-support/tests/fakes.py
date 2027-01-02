@@ -87,6 +87,9 @@ STATES = [
     {"entity_id": "sensor.printer_progress", "state": "42", "attributes": {"friendly_name": "P1S Print progress"}},
     {"entity_id": "button.printer_pause", "state": "unknown", "attributes": {"friendly_name": "P1S Pause printing"}},
     {"entity_id": "sensor.pat_phone_battery", "state": "80", "attributes": {"friendly_name": "Pat phone battery"}},
+    # a battery blind: its battery level is a diagnostic sensor on the same device
+    {"entity_id": "cover.kitchen_blind", "state": "open", "attributes": {"friendly_name": "Kitchen blind", "device_class": "shade"}},
+    {"entity_id": "sensor.kitchen_blind_battery", "state": "37", "attributes": {"friendly_name": "Kitchen blind Battery", "device_class": "battery"}},
 ]
 AREAS = [{"area_id": "emma_room", "name": "Emma's room", "floor_id": "upstairs"}, {"area_id": "kitchen", "name": "Kitchen", "floor_id": "ground"},
          {"area_id": "entrance", "name": "Entrance"}]
@@ -94,7 +97,7 @@ FLOORS = [{"floor_id": "upstairs", "name": "Second floor", "level": 1}, {"floor_
 LOVELACE = {"dashboards": [{"id": "family_board", "url_path": "family-board", "title": "Family", "mode": "storage"}], "configs": {}}
 DEVICES = [{"id": "dev_emma_lamp", "area_id": "emma_room"}, {"id": "dev_kitchen", "area_id": "kitchen"},
            {"id": "dev_wled", "name": "Stairs WLED"}, {"id": "dev_printer", "name": "P1S", "name_by_user": None},
-           {"id": "dev_phone", "name": "Pat phone"}]
+           {"id": "dev_phone", "name": "Pat phone"}, {"id": "dev_kitchen_blind", "name": "Kitchen blind", "area_id": "kitchen"}]
 MANIFESTS = [{"domain": "wled", "name": "WLED", "is_built_in": True, "integration_type": "device"},
              {"domain": "bambu_lab", "name": "Bambu Lab", "is_built_in": False, "integration_type": None},
              {"domain": "mobile_app", "name": "Mobile App", "is_built_in": True, "integration_type": "device"},
@@ -130,6 +133,8 @@ REGISTRY = [
     {"entity_id": "sensor.printer_progress", "platform": "bambu_lab", "device_id": "dev_printer"},
     {"entity_id": "button.printer_pause", "platform": "bambu_lab", "device_id": "dev_printer"},
     {"entity_id": "sensor.pat_phone_battery", "platform": "mobile_app", "device_id": "dev_phone"},
+    {"entity_id": "cover.kitchen_blind", "device_id": "dev_kitchen_blind"},
+    {"entity_id": "sensor.kitchen_blind_battery", "device_id": "dev_kitchen_blind", "entity_category": "diagnostic"},
 ]
 HA_CONFIG = {"external_url": None, "internal_url": None, "version": "2026.12.2"}
 SUBS = []  # (websocket, subscription id) for state_changed
